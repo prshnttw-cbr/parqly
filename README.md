@@ -18,19 +18,19 @@ The chosen file is saved in `config.json`, so it is shared by everyone using the
 ## Running locally
 
 ```bash
-./run.sh            # http://127.0.0.1:5055
+./run.sh            # http://<VM-IP>:5055 (listens on all interfaces)
 ```
 
 ## Hosting on a VM
 
 ```bash
 # copy the folder to the VM, e.g. /opt/parqly, then:
-HOST=0.0.0.0 PORT=5055 PARQLY_PASSWORD='a-long-password' ./run.sh
+PARQLY_PASSWORD='a-long-password' ./run.sh   # then open http://<VM-IP>:5055 from another machine
 ```
 
 | Env var | Default | Meaning |
 |---|---|---|
-| `HOST` | `127.0.0.1` | `0.0.0.0` listens on all interfaces |
+| `HOST` | `0.0.0.0` | All interfaces (reachable on the network); `127.0.0.1` for this machine only |
 | `PORT` | `5055` | |
 | `PARQLY_USER` | `admin` | Login name |
 | `PARQLY_PASSWORD` | *(empty)* | When set, every request needs HTTP basic auth |

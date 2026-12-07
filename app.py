@@ -30,7 +30,7 @@ DEFAULT_CONFIG = {
 }
 
 # Hosting settings come from the environment (see README / parqly.service):
-#   HOST (default 127.0.0.1; 0.0.0.0 to listen on all interfaces), PORT (default 5055),
+#   HOST (default 0.0.0.0 = all interfaces, reachable from the network; 127.0.0.1 = this machine only), PORT (default 5055),
 #   PARQLY_USER / PARQLY_PASSWORD (old names PARQ_READER_* also work): when the password is set, every request needs HTTP basic auth.
 AUTH_USER = os.environ.get("PARQLY_USER") or os.environ.get("PARQ_READER_USER") or "admin"
 AUTH_PASSWORD = os.environ.get("PARQLY_PASSWORD") or os.environ.get("PARQ_READER_PASSWORD") or ""
@@ -341,17 +341,36 @@ def download():
     return send_file(out, as_attachment=True, download_name=name)
 
 
+def _lan_ip():
+    """Best guess at this machine's LAN address (no packets are sent)."""
+    import socket
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
 def main():
     if not CONFIG_FILE.exists():
         save_config(DEFAULT_CONFIG)
     max_bytes = int(load_config().get("max_upload_mb") or DEFAULT_CONFIG["max_upload_mb"]) * 1024 * 1024
     app.config["MAX_CONTENT_LENGTH"] = max_bytes
-    host = os.environ.get("HOST", "127.0.0.1")
+    host = os.environ.get("HOST", "0.0.0.0")
     port = int(os.environ.get("PORT", 5055))
     if host not in ("127.0.0.1", "localhost", "::1") and not AUTH_PASSWORD:
         print("WARNING: listening on a public interface without PARQLY_PASSWORD set. "
               "Anyone who can reach this port can run SQL that reads files on this machine.", flush=True)
-    print(f"Parqly on http://{host}:{port}" + (f" (login: {AUTH_USER})" if AUTH_PASSWORD else ""), flush=True)
+    login = f" (login: {AUTH_USER})" if AUTH_PASSWORD else ""
+    if host in ("0.0.0.0", "::", ""):
+        print(f"Parqly listening on all interfaces, port {port}{login}:", flush=True)
+        print(f"  http://127.0.0.1:{port}", flush=True)
+        lan_ip = _lan_ip()
+        if lan_ip:
+            print(f"  http://{lan_ip}:{port}   (from other machines on the network)", flush=True)
+    else:
+        print(f"Parqly on http://{host}:{port}{login}", flush=True)
     try:
         from waitress import serve
     except ImportError:  # dev fallback

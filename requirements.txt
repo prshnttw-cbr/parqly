@@ -1,3 +1,3 @@
 flask>=3.0
-duckdb>=1.0
+duckdb>=1.0,<2.0  # duckdb 2.x crashes (Illegal instruction) on CPUs without AVX, e.g. this QEMU VM
 waitress>=3.0
