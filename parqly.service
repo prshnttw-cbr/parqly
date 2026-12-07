@@ -1,0 +1,26 @@
+# systemd unit for running Parqly on a VM.
+# Install:
+#   sudo cp parqly.service /etc/systemd/system/
+#   sudo systemctl edit parqly    # set User, WorkingDirectory/ExecStart path and the password (see below)
+#   sudo systemctl daemon-reload && sudo systemctl enable --now parqly
+#   journalctl -u parqly -f       # logs
+[Unit]
+Description=Parqly (DuckDB query browser for parquet files)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=parq
+WorkingDirectory=/opt/parqly
+ExecStart=/opt/parqly/run.sh
+Environment=HOST=0.0.0.0
+Environment=PORT=5055
+Environment=PARQLY_USER=admin
+# Put the real password in an override (systemctl edit) or an EnvironmentFile, not here:
+Environment=PARQLY_PASSWORD=change-me
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
