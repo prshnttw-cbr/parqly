@@ -1,0 +1,25 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Data: uploaded files and any parquet/codebook files lying around
+uploads/
+*.parquet
+*.part
+codebook.json
+
+# Per-server settings: changes every time a file is selected.
+# app.py recreates it with defaults when missing.
+config.json
+
+# Secrets (e.g. an EnvironmentFile holding PARQLY_PASSWORD)
+.env
+*.env
+
+# Logs and editor/OS clutter
+*.log
+.vscode/
+.idea/
+*.swp
+.DS_Store
