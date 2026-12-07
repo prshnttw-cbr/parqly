@@ -1,0 +1,53 @@
+# Parqly
+
+A small DuckDB + Flask page for querying a parquet file with SQL. The file is exposed as the view `data`:
+
+```sql
+SELECT * FROM data LIMIT 10;
+```
+
+## Choosing the file
+
+- **Set file**: type a path on the server (absolute, or relative to this folder). Files uploaded earlier are suggested as you type.
+- **Upload…**: pick a `.parquet` file from your computer, or drop one anywhere on the page. It is checked with DuckDB,
+  saved to `uploads/` (`upload_dir` in `config.json`), and made the current file. An upload with the same name replaces the earlier one.
+  The size limit is `max_upload_mb` (default 4096).
+
+The chosen file is saved in `config.json`, so it is shared by everyone using the same server.
+
+## Running locally
+
+```bash
+./run.sh            # http://127.0.0.1:5055
+```
+
+## Hosting on a VM
+
+```bash
+# copy the folder to the VM, e.g. /opt/parqly, then:
+HOST=0.0.0.0 PORT=5055 PARQLY_PASSWORD='a-long-password' ./run.sh
+```
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `HOST` | `127.0.0.1` | `0.0.0.0` listens on all interfaces |
+| `PORT` | `5055` | |
+| `PARQLY_USER` | `admin` | Login name |
+| `PARQLY_PASSWORD` | *(empty)* | When set, every request needs HTTP basic auth |
+| `THREADS` | `8` | Server worker threads |
+
+It is served with [waitress](https://docs.pylonsproject.org/projects/waitress/), a production WSGI server.
+
+To keep it running across reboots, use the systemd unit in `parqly.service` (instructions at the top of that file).
+Open the port in the firewall, e.g. `sudo firewall-cmd --add-port=5055/tcp --permanent && sudo firewall-cmd --reload`
+(or `sudo ufw allow 5055/tcp`), and in the cloud provider's security group if there is one.
+
+**Security:** the SQL box runs any DuckDB statement as the user running the service, so it can read
+(and with `COPY … TO`, write) any file that user can reach. Always set `PARQLY_PASSWORD` when the port is reachable from
+other machines, run the service as a dedicated low-privilege user, and preferably keep it on a private network or VPN.
+Basic auth sends the password with every request, so put it behind HTTPS (e.g. a Caddy or nginx reverse proxy) if it crosses the internet.
+With nginx, raise `client_max_body_size` so large uploads get through.
+
+---
+
+Made by Prashant Tiwari.
