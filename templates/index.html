@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<!--
+  Parqly: query parquet files with SQL in the browser.
+  Made by Prashant Tiwari.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parqly</title>
+<link rel="icon" type="image/svg+xml" href="/static/parqly.svg">
+<script>
+  document.documentElement.dataset.theme = localStorage.getItem('parq-reader.theme')
+    || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+</script>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --fg: #1d232a; --muted: #5b6672; --faint: #8a94a0; --nullc: #b0b7bf;
+    --border: #dde1e6; --input-border: #ccd2d8; --line: #eef0f2; --hover: #eef2f7;
+    --th: #f0f2f5; --th-hover: #e4e8ee; --accent: #2563eb; --tab-on: #eef4ff;
+    --err: #b42318; --note-bg: #fff8e6; --note-fg: #7a5200; --note-border: #f0e0b0;
+    --head-bg: #1d232a; --head-fg: #fff; --head-muted: #aab3bd; --ran: rgba(37, 99, 235, .12);
+    color-scheme: light;
+  }
+  :root[data-theme=dark] {
+    --bg: #15181c; --panel: #1e2227; --fg: #d7dce2; --muted: #a0a9b4; --faint: #7d8794; --nullc: #59616b;
+    --border: #2f353c; --input-border: #3a414a; --line: #2a2f35; --hover: #2a3038;
+    --th: #262b31; --th-hover: #313740; --accent: #4c8dff; --tab-on: #1f2d45;
+    --err: #ff7b72; --note-bg: #3a2f12; --note-fg: #f0cf7a; --note-border: #5a4a1c;
+    --head-bg: #0d0f12; --head-fg: #e6e9ed; --head-muted: #8a94a0; --ran: rgba(76, 141, 255, .22);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; scrollbar-color: var(--input-border) var(--panel); }
+  body { margin: 0; font: 13px/1.4 system-ui, sans-serif; color: var(--fg); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
+  header { display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--head-bg); color: var(--head-fg); }
+  header b { margin-right: 8px; display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  header b svg { width: 20px; height: 20px; fill: #4c8dff; stroke: #4c8dff; }
+  header input { flex: 1; padding: 5px 8px; border: 1px solid var(--input-border); border-radius: 4px; font: 12px monospace; background: var(--panel); color: var(--fg); }
+  header .meta { color: var(--head-muted); font-size: 12px; white-space: nowrap; }
+  #theme { padding: 4px 9px; font-size: 14px; line-height: 1; }
+  main { flex: 1; display: flex; min-height: 0; }
+  aside { width: 300px; border-right: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .tabs button { flex: 1; border: 0; border-radius: 0; border-bottom: 2px solid transparent; background: none; padding: 7px; }
+  .tabs button.on { border-bottom-color: var(--accent); font-weight: 600; }
+  aside input, .bar input[type=number] { background: var(--panel); color: var(--fg); border: 1px solid var(--input-border); border-radius: 4px; }
+  aside input { margin: 8px; padding: 5px 8px; }
+  .list { overflow: auto; flex: 1; padding: 0 8px 8px; font: 12px monospace; }
+  #cols > div { padding: 3px 4px; cursor: pointer; border-radius: 3px; }
+  #cols > div:hover, #hist > div:hover { background: var(--hover); }
+  #cols .top { display: flex; justify-content: space-between; gap: 6px; }
+  #cols .t { color: var(--faint); font-size: 11px; white-space: nowrap; }
+  #cols .ds { color: var(--faint); font: 11px system-ui, sans-serif; }
+  #hist > div { padding: 5px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  #hist pre { margin: 0; white-space: pre-wrap; max-height: 5.6em; overflow: hidden; }
+  #hist .when { color: var(--faint); font: 11px system-ui, sans-serif; }
+  #hist .when.err { color: var(--err); }
+  section { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 10px; gap: 8px; }
+  #editorWrap { height: 260px; min-height: 80px; resize: vertical; overflow: hidden; border: 1px solid var(--input-border); border-radius: 4px; background: var(--panel); }
+  #editor { width: 100%; height: 100%; }
+  .ran-stmt { background: var(--ran); }
+  .bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  button { padding: 5px 12px; border: 1px solid var(--input-border); background: var(--panel); color: var(--fg); border-radius: 4px; cursor: pointer; font: inherit; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { background: #b42318; border-color: #b42318; color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .bar input[type=number] { width: 80px; padding: 4px; }
+  .hint { color: var(--faint); font-size: 12px; }
+  #status { color: var(--muted); min-height: 1.4em; }
+  #status.err { color: var(--err); white-space: pre-wrap; font-family: monospace; }
+  #rtabs { display: flex; gap: 4px; flex-wrap: wrap; }
+  #rtabs:empty { display: none; }
+  #rtabs button { font: 12px monospace; padding: 3px 8px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #rtabs button.on { border-color: var(--accent); background: var(--tab-on); }
+  #rtabs button.err { color: var(--err); }
+  #out { flex: 1; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; }
+  #out .msg { padding: 8px; margin: 0; white-space: pre-wrap; }
+  #out .msg.err { color: var(--err); font-family: monospace; }
+  .note { padding: 6px 8px; background: var(--note-bg); color: var(--note-fg); border-bottom: 1px solid var(--note-border); position: sticky; left: 0; }
+  table { border-collapse: collapse; font: 12px monospace; width: max-content; }
+  th, td { padding: 4px 8px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); text-align: left; vertical-align: top;
+           white-space: pre-wrap; overflow-wrap: anywhere; min-width: 60px; max-width: 420px; }
+  th { position: sticky; top: 0; background: var(--th); z-index: 1; vertical-align: bottom; font-weight: 600; max-width: 260px; cursor: pointer; user-select: none; }
+  th:hover { background: var(--th-hover); }
+  th .arrow { color: var(--accent); }
+  td.num { text-align: right; }
+  td.null { color: var(--nullc); }
+  td.n, th.n { color: var(--faint); text-align: right; cursor: default; }
+  .spacer { flex: 1; }
+  #uploads { max-width: 340px; padding: 4px 6px; border: 1px solid var(--input-border); border-radius: 4px; background: var(--panel); color: var(--fg); font: 12px monospace; }
+  #upProg { width: 110px; display: none; }
+  #drop { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+          background: rgba(37, 99, 235, .18); border: 3px dashed var(--accent); font-size: 20px; font-weight: 600; color: var(--fg); pointer-events: none; }
+  body.dragging #drop { display: flex; }
+</style>
+</head>
+<body>
+<header>
+  <b><svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="0" x2="12" y2="6.4" stroke-width="0.8"/><g fill="none" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 11.2 L6.5 8 L4.5 3.5"/><path d="M9 13 L5.2 11.4 L2 9.5"/><path d="M9 15 L5.2 16 L2 18.8"/><path d="M9.6 17 L6.6 19.8 L4.8 23"/><path d="M14.4 11.2 L17.5 8 L19.5 3.5"/><path d="M15.0 13 L18.8 11.4 L22.0 9.5"/><path d="M15.0 15 L18.8 16 L22.0 18.8"/><path d="M14.4 17 L17.4 19.8 L19.2 23"/></g><circle cx="12" cy="8.6" r="2.3" stroke="none"/><ellipse cx="12" cy="14.6" rx="3.4" ry="4.4" stroke="none"/></svg>Parqly</b>
+  <select id="uploads" title="Uploaded files: pick one to make it the current file (the view data). The name in brackets is the view you can also query it by."></select>
+  <input id="path" placeholder="/path/to/file.parquet on the server (absolute or relative to the app folder)">
+  <button id="setPath">Set file</button>
+  <button id="upload" title="Upload a .parquet file from this computer (or drop one anywhere on the page)">Upload…</button>
+  <input type="file" id="upFile" accept=".parquet" hidden>
+  <progress id="upProg" max="1" value="0"></progress>
+  <span class="meta" id="meta"></span>
+  <button id="theme" title="Toggle dark / light theme"></button>
+</header>
+<main>
+  <aside>
+    <div class="tabs"><button class="on" data-side="colsPane">Columns</button><button data-side="histPane">History</button></div>
+    <div id="colsPane" style="display:flex;flex-direction:column;flex:1;min-height:0">
+      <input id="filter" placeholder="Search columns and descriptions…">
+      <div id="cols" class="list"></div>
+    </div>
+    <div id="histPane" style="display:none;flex-direction:column;flex:1;min-height:0">
+      <div class="bar" style="padding:8px"><span class="hint">Click to add to the editor</span><span class="spacer"></span><button id="clearHist">Clear</button></div>
+      <div id="hist" class="list"></div>
+    </div>
+  </aside>
+  <section>
+    <div id="editorWrap"><div id="editor"></div></div>
+    <div class="bar">
+      <button class="primary" id="run" title="Ctrl+Enter">Run selection / statement</button>
+      <button id="runAll" title="Ctrl+Shift+Enter">Run all</button>
+      <button class="danger" id="cancel" style="display:none">Cancel</button>
+      <label>Show rows <input type="number" id="limit" min="1"></label>
+      <span class="hint">Ctrl+Enter runs the selection, or the statement at the cursor (statements end at <code>;</code> or a blank line)</span>
+      <span class="spacer"></span>
+      <button id="copyTsv" title="Copy the fetched rows of the shown result, for pasting into Excel/Sheets">Copy as TSV</button>
+      <span>Download shown result:</span>
+      <button data-fmt="csv">CSV</button>
+      <button data-fmt="parquet">Parquet</button>
+      <button data-fmt="json">JSON</button>
+    </div>
+    <div id="status"></div>
+    <div id="rtabs"></div>
+    <div id="out"></div>
+  </section>
+</main>
+<div id="drop">Drop a .parquet file to upload it</div>
+<script src="/static/monaco/vs/loader.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const quoteIdent = n => /^[a-z_][a-z0-9_]*$/i.test(n) ? n : `"${n.replace(/"/g, '""')}"`;
+const oneLine = s => s.replace(/\s+/g, ' ').trim();
+// storage keys keep the old project name so saved SQL, history and theme carry over
+const STORE = 'parq-reader.sql', HIST = 'parq-reader.history', HIST_MAX = 100;
+const MAX_CELLS = 60000;  // cap on table cells drawn, so wide results don't freeze the tab
+const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+
+let columns = [], codebook = {}, editor, ranDecor;
+let run_ = null;        // {statements, results, active}
+let busyQid = null;
+
+function status(msg, err) { $('status').textContent = msg; $('status').className = err ? 'err' : ''; }
+
+function setBusy(qid) {
+  busyQid = qid;
+  $('run').disabled = $('runAll').disabled = !!qid;
+  document.querySelectorAll('[data-fmt]').forEach(b => b.disabled = !!qid);
+  $('cancel').style.display = qid ? '' : 'none';
+}
+
+/* ---------- config / schema / codebook ---------- */
+
+async function loadConfig() {
+  const c = await (await fetch('/api/config')).json();
+  applyConfig(c);
+  $('limit').value = c.display_limit;
+}
+
+let uploads = [], currentView = null;
+const fmtTime = t => new Date(t * 1000).toLocaleString([], {year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+const fmtSize = b => b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : (b / 1048576).toFixed(1) + ' MB';
+
+function applyConfig(c) {
+  $('path').value = c.parquet_path;
+  $('path').title = c.resolved_path;
+  uploads = c.uploads || [];
+  const cur = uploads.find(u => u.path === c.parquet_path);
+  $('uploads').innerHTML = `<option value="">${uploads.length ? `Uploaded files (${uploads.length})…` : 'No uploaded files yet'}</option>`
+    + uploads.map(u => `<option value="${esc(u.path)}" title="${esc(u.name)} · ${fmtSize(u.size)} · uploaded ${fmtTime(u.uploaded)}\nSQL: SELECT * FROM ${esc(u.view)}">`
+      + `${esc(u.name)} · ${fmtTime(u.uploaded)} (${esc(u.view)})</option>`).join('');
+  $('uploads').value = cur ? cur.path : '';
+  currentView = cur ? cur.view : null;
+}
+
+$('uploads').onchange = async () => {
+  const p = $('uploads').value; if (!p) return;
+  const r = await post('/api/config', {parquet_path: p});
+  const j = await r.json();
+  if (!r.ok) { status(j.error, true); return; }
+  applyConfig(j);
+  status(`Switched to ${p}. Query it as data${currentView ? ` or ${currentView}` : ''}, e.g. SELECT * FROM ${currentView || 'data'} LIMIT 100`);
+  loadSchema();
+};
+
+async function loadSchema() {
+  $('cols').textContent = 'Loading…';
+  const [r, cb] = await Promise.all([fetch('/api/schema'), fetch('/api/codebook').then(r => r.json()).catch(() => ({}))]);
+  const j = await r.json();
+  codebook = cb;
+  if (!r.ok) { $('cols').textContent = ''; $('meta').textContent = ''; status(j.error, true); return; }
+  columns = j.columns.map(c => ({...c, desc: codebook[c.name]?.d || '', ds: codebook[c.name]?.s || ''}));
+  const described = columns.filter(c => c.desc).length;
+  $('meta').textContent = `${j.row_count.toLocaleString()} rows · ${columns.length.toLocaleString()} columns`
+    + (described ? ` · ${described.toLocaleString()} described` : '') + ' · view: data' + (currentView ? ` (= ${currentView})` : '');
+  renderCols();
+}
+
+function renderCols() {
+  const f = $('filter').value.toLowerCase().trim();
+  let list = columns;
+  if (f) {
+    const byName = columns.filter(c => c.name.toLowerCase().includes(f));
+    const byDesc = columns.filter(c => !c.name.toLowerCase().includes(f) && (c.desc + ' ' + c.ds).toLowerCase().includes(f));
+    list = byName.concat(byDesc);  // name matches first
+  }
+  $('cols').innerHTML = list.slice(0, 1500).map(c =>
+    `<div data-name="${esc(c.name)}" title="${esc(c.name)}\n${esc(c.type)}${c.ds ? ' · ' + esc(c.ds) : ''}${c.desc ? '\n\n' + esc(c.desc) : ''}">`
+    + `<div class="top"><span>${esc(c.name)}</span><span class="t">${esc(c.type)}</span></div>`
+    + (c.ds ? `<div class="ds">${esc(c.ds)}</div>` : '') + '</div>').join('')
+    + (list.length > 1500 ? `<p>…${list.length - 1500} more, type to filter</p>` : '')
+    + (f && !list.length ? '<p>No match</p>' : '');
+}
+
+/* ---------- editor helpers ---------- */
+
+function insertAtCursor(text) {
+  editor.executeEdits('ins', [{range: editor.getSelection(), text, forceMoveMarkers: true}]);
+  editor.focus();
+}
+
+// Split into statements. A statement ends at ';' (outside quotes and comments) or at a blank line.
+function statements(src) {
+  const out = []; let start = 0, i = 0;
+  const push = end => { const t = src.slice(start, end); if (t.trim()) out.push({text: t, startOffset: start, endOffset: end}); };
+  while (i < src.length) {
+    const c = src[i];
+    if (c === "'" || c === '"') { const q = c; i++; while (i < src.length && src[i] !== q) i++; i++; continue; }
+    if (c === '-' && src[i + 1] === '-') { while (i < src.length && src[i] !== '\n') i++; continue; }
+    if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? src.length : e + 2; continue; }
+    if (c === ';') { push(i); start = i + 1; i++; continue; }
+    if (c === '\n') { const m = /^\n[ \t]*\n/.exec(src.slice(i, i + 200)); if (m) { push(i); start = i + 1; i += 1; continue; } }
+    i++;
+  }
+  push(src.length);
+  return out;
+}
+
+// What Ctrl+Enter runs: the selection (may hold several statements), else the statement under the cursor.
+function target() {
+  const model = editor.getModel(), sel = editor.getSelection();
+  if (!sel.isEmpty()) {
+    const text = model.getValueInRange(sel);
+    return {sql: text, statements: statements(text).map(s => s.text), range: sel};
+  }
+  const pos = model.getOffsetAt(editor.getPosition());
+  const stmts = statements(model.getValue());
+  const s = stmts.find(s => pos >= s.startOffset && pos <= s.endOffset + 1) || [...stmts].reverse().find(s => s.endOffset < pos) || stmts[0];
+  if (!s) return {sql: '', statements: []};
+  const a = model.getPositionAt(s.startOffset + (s.text.length - s.text.trimStart().length));
+  const b = model.getPositionAt(s.endOffset - (s.text.length - s.text.trimEnd().length));
+  return {sql: s.text, statements: [s.text], range: new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column)};
+}
+
+function flash(range) {
+  if (!range) return;
+  ranDecor.set([{range, options: {className: 'ran-stmt'}}]);
+  setTimeout(() => ranDecor.clear(), 900);
+}
+
+/* ---------- run / cancel ---------- */
+
+async function run(all) {
+  if (busyQid) return;
+  const t = all ? {sql: editor.getValue(), statements: statements(editor.getValue()).map(s => s.text)} : target();
+  if (!t.statements.length) { status('Nothing to run', true); return; }
+  flash(t.range);
+  const qid = crypto.randomUUID();
+  setBusy(qid); status(t.statements.length > 1 ? `Running ${t.statements.length} statements…` : 'Running…');
+  const t0 = performance.now();
+  try {
+    const r = await post('/api/query', {qid, statements: t.statements, limit: +$('limit').value});
+    const j = await r.json();
+    if (!r.ok) { status(j.error, true); return; }
+    const results = j.results;
+    const errAt = results.findIndex(x => x.error);
+    run_ = {statements: results.map(x => x.sql), results, active: errAt >= 0 ? errAt : results.length - 1};
+    results.forEach(x => { x.view = x.rows; x.sort = null; });
+    renderTabs(); renderResult();
+    const last = results[results.length - 1];
+    const total = Math.round(performance.now() - t0);
+    if (errAt >= 0) {
+      const skipped = t.statements.length - results.length;
+      status((results.length > 1 ? `Statement ${errAt + 1} failed` + (skipped ? ` (${skipped} after it not run)` : '') + ':\n' : '') + results[errAt].error, true);
+    } else {
+      status(`${results.length > 1 ? results.length + ' statements · last: ' : ''}${last.rows.length.toLocaleString()} row(s)`
+        + `${last.truncated ? ' shown (more available — download for all)' : ''} · query ${last.elapsed_ms} ms · total ${total} ms`);
+    }
+    addHistory(t.sql, errAt >= 0 ? null : last.rows.length, total, last.truncated);
+  } catch (e) { status(String(e), true); }
+  finally { setBusy(null); }
+}
+
+$('cancel').onclick = () => { if (busyQid) { post('/api/cancel/' + busyQid, {}); status('Cancelling…'); } };
+
+/* ---------- results ---------- */
+
+function renderTabs() {
+  const rs = run_?.results || [];
+  $('rtabs').innerHTML = rs.length < 2 ? '' : rs.map((x, i) =>
+    `<button data-i="${i}" class="${i === run_.active ? 'on' : ''} ${x.error ? 'err' : ''}" title="${esc(x.sql)}">${i + 1}: ${esc(oneLine(x.sql))}</button>`).join('');
+}
+
+$('rtabs').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { run_.active = +b.dataset.i; renderTabs(); renderResult(); } };
+
+function renderResult() {
+  const x = run_?.results[run_.active];
+  if (!x) { $('out').innerHTML = ''; return; }
+  if (x.error) { $('out').innerHTML = `<pre class="msg err">${esc(x.error)}</pre>`; return; }
+  if (!x.columns.length) { $('out').innerHTML = '<p class="msg">OK (no result set)</p>'; return; }
+  const cap = Math.max(10, Math.floor(MAX_CELLS / x.columns.length));
+  const rows = x.view.slice(0, cap);
+  let h = rows.length < x.view.length
+    ? `<div class="note">Showing ${rows.length.toLocaleString()} of ${x.view.length.toLocaleString()} fetched rows because the result has ${x.columns.length.toLocaleString()} columns. Select fewer columns, or use Copy / Download for all rows.</div>` : '';
+  h += '<table><thead><tr><th class="n">#</th>' + x.columns.map((c, i) =>
+    `<th data-c="${i}">${esc(c)}${x.sort?.col === i ? ` <span class="arrow">${x.sort.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('') + '</tr></thead><tbody>';
+  rows.forEach((row, i) => {
+    h += `<tr><td class="n">${i + 1}</td>` + row.map(v => v === null ? '<td class="null">NULL</td>'
+      : `<td${typeof v === 'number' ? ' class="num"' : ''}>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</td>`).join('') + '</tr>';
+  });
+  $('out').innerHTML = h + '</tbody></table>';
+}
+
+// click a header: sort the fetched rows (asc → desc → original order); NULLs always last
+$('out').onclick = e => {
+  const th = e.target.closest('th[data-c]'); const x = run_?.results[run_.active];
+  if (!th || !x) return;
+  const col = +th.dataset.c;
+  const dir = x.sort?.col !== col ? 1 : x.sort.dir === 1 ? -1 : 0;
+  if (!dir) { x.sort = null; x.view = x.rows; renderResult(); return; }
+  x.sort = {col, dir};
+  x.view = [...x.rows].sort((a, b) => {
+    const p = a[col], q = b[col];
+    if (p === null || q === null) return p === q ? 0 : p === null ? 1 : -1;
+    if (typeof p === 'number' && typeof q === 'number') return (p - q) * dir;
+    return String(p).localeCompare(String(q), undefined, {numeric: true}) * dir;
+  });
+  renderResult();
+};
+
+$('copyTsv').onclick = async () => {
+  const x = run_?.results[run_.active];
+  if (!x || x.error || !x.columns.length) { status('No result to copy', true); return; }
+  const cell = v => v === null ? '' : String(typeof v === 'object' ? JSON.stringify(v) : v).replace(/[\t\n\r]+/g, ' ');
+  const tsv = [x.columns.map(cell).join('\t'), ...x.view.map(r => r.map(cell).join('\t'))].join('\n');
+  try { await navigator.clipboard.writeText(tsv); status(`Copied ${x.view.length.toLocaleString()} row(s) × ${x.columns.length} column(s) as TSV${x.truncated ? ' (only the fetched rows — download for all)' : ''}`); }
+  catch (e) { status('Copy failed: ' + e, true); }
+};
+
+/* ---------- download (the shown result tab; earlier statements run first as setup) ---------- */
+
+async function download(fmt) {
+  if (busyQid) return;
+  let stmts;
+  if (run_ && run_.results[run_.active] && !run_.results[run_.active].error) stmts = run_.statements.slice(0, run_.active + 1);
+  else stmts = target().statements;
+  if (!stmts.length) { status('Nothing to download', true); return; }
+  const qid = crypto.randomUUID();
+  setBusy(qid); status(`Preparing ${fmt.toUpperCase()}… (runs the full query)`);
+  try {
+    const r = await post('/api/download', {qid, statements: stmts, format: fmt});
+    if (!r.ok) { const j = await r.json().catch(() => ({error: r.statusText})); status('Download failed: ' + j.error, true); return; }
+    const blob = await r.blob();
+    const name = (r.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)/)?.[1] || `query.${fmt}`;
+    const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(blob), download: name});
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    status(`Downloaded ${name} (${(blob.size / 1048576).toFixed(2)} MB)`);
+  } catch (e) { status('Download failed: ' + e, true); }
+  finally { setBusy(null); }
+}
+document.querySelectorAll('[data-fmt]').forEach(b => b.onclick = () => download(b.dataset.fmt));
+
+/* ---------- history ---------- */
+
+const getHist = () => { try { return JSON.parse(localStorage.getItem(HIST)) || []; } catch { return []; } };
+
+function addHistory(sql, rows, ms, more) {
+  const h = getHist().filter(e => e.sql.trim() !== sql.trim());
+  h.unshift({sql: sql.trim(), at: Date.now(), rows, ms, more});
+  localStorage.setItem(HIST, JSON.stringify(h.slice(0, HIST_MAX)));
+  renderHist();
+}
+
+function renderHist() {
+  const h = getHist();
+  $('hist').innerHTML = h.length ? h.map((e, i) => {
+    const when = new Date(e.at).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+    const res = e.rows === null ? 'failed' : `${e.rows.toLocaleString()}${e.more ? '+' : ''} rows · ${e.ms} ms`;
+    return `<div data-h="${i}"><pre>${esc(e.sql)}</pre><div class="when ${e.rows === null ? 'err' : ''}">${when} · ${res}</div></div>`;
+  }).join('') : '<p class="hint">No queries yet</p>';
+}
+
+// click: append the query to the end of the editor and select it, so Ctrl+Enter runs it
+$('hist').onclick = e => {
+  const d = e.target.closest('[data-h]'); if (!d) return;
+  const sql = getHist()[+d.dataset.h].sql;
+  const model = editor.getModel(), last = model.getLineCount(), endCol = model.getLineMaxColumn(last);
+  const prefix = model.getValue().trim() ? (model.getValue().trimEnd().endsWith(';') ? '\n\n' : ';\n\n') : '';
+  editor.executeEdits('hist', [{range: new monaco.Range(last, endCol, last, endCol), text: prefix + sql + ';'}]);
+  const end = model.getLineCount(), startLine = end - sql.split('\n').length + 1;
+  editor.setSelection(new monaco.Range(startLine, 1, end, model.getLineMaxColumn(end)));
+  editor.revealLineInCenter(end); editor.focus();
+};
+$('clearHist').onclick = () => { if (confirm('Clear query history?')) { localStorage.removeItem(HIST); renderHist(); } };
+
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
+  $('colsPane').style.display = b.dataset.side === 'colsPane' ? 'flex' : 'none';
+  $('histPane').style.display = b.dataset.side === 'histPane' ? 'flex' : 'none';
+});
+
+/* ---------- Monaco ---------- */
+
+require.config({paths: {vs: '/static/monaco/vs'}});
+require(['vs/editor/editor.main'], () => {
+  editor = monaco.editor.create($('editor'), {
+    value: localStorage.getItem(STORE) ?? 'SELECT * FROM data LIMIT 100;\n',
+    language: 'sql', theme: isDark() ? 'vs-dark' : 'vs', automaticLayout: true, fontSize: 13,
+    fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'DejaVu Sans Mono', Consolas, monospace",
+    minimap: {enabled: false}, wordWrap: 'on', scrollBeyondLastLine: false, tabSize: 2,
+  });
+  ranDecor = editor.createDecorationsCollection();
+  editor.onDidChangeModelContent(() => localStorage.setItem(STORE, editor.getValue()));
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => run(false));
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () => run(true));
+
+  // autocomplete: column names (quoted when needed) with type, dataset and codebook description
+  monaco.languages.registerCompletionItemProvider('sql', {
+    triggerCharacters: ['"'],
+    provideCompletionItems(model, position) {
+      const word = model.getWordUntilPosition(position);
+      const before = model.getLineContent(position.lineNumber).slice(0, word.startColumn - 1);
+      const inQuote = before.endsWith('"');
+      const range = new monaco.Range(position.lineNumber, word.startColumn - (inQuote ? 1 : 0), position.lineNumber, word.endColumn);
+      const items = columns.map(c => ({
+        label: c.name, detail: c.type + (c.ds ? ' · ' + c.ds : ''), documentation: c.desc || undefined,
+        kind: monaco.languages.CompletionItemKind.Field,
+        insertText: quoteIdent(c.name), filterText: (inQuote ? '"' : '') + c.name, range,
+      }));
+      items.push({label: 'data', detail: 'current file', kind: monaco.languages.CompletionItemKind.Struct, insertText: 'data', range});
+      uploads.forEach(u => items.push({label: u.view, detail: `uploaded file · ${u.name}`, documentation: `Uploaded ${fmtTime(u.uploaded)} · ${fmtSize(u.size)}`,
+        kind: monaco.languages.CompletionItemKind.Struct, insertText: u.view, range}));
+      return {suggestions: items};
+    },
+  });
+
+  $('run').onclick = () => run(false);
+  $('runAll').onclick = () => run(true);
+  $('cols').onclick = e => { const d = e.target.closest('[data-name]'); if (d) insertAtCursor(quoteIdent(d.dataset.name)); };
+  editor.focus();
+});
+
+$('filter').oninput = renderCols;
+$('limit').onchange = () => post('/api/config', {display_limit: +$('limit').value});
+$('setPath').onclick = async () => {
+  const r = await post('/api/config', {parquet_path: $('path').value});
+  const j = await r.json();
+  if (!r.ok) { status(j.error, true); return; }
+  status('File set and saved to config.json'); applyConfig(j); loadSchema();
+};
+$('path').addEventListener('keydown', e => { if (e.key === 'Enter') $('setPath').click(); });
+
+/* ---------- upload (button or drag & drop) ---------- */
+
+let uploading = false;
+function uploadFile(file) {
+  if (!file || uploading) return;
+  if (!/\.parquet$/i.test(file.name)) { status('Only .parquet files can be uploaded', true); return; }
+  uploading = true; $('upload').disabled = true;
+  const prog = $('upProg'); prog.style.display = 'inline-block'; prog.value = 0;
+  const mb = (file.size / 1048576).toFixed(1);
+  status(`Uploading ${file.name} (${mb} MB)…`);
+  const fd = new FormData(); fd.append('file', file);
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', '/api/upload');
+  xhr.upload.onprogress = e => {
+    if (!e.lengthComputable) return;
+    prog.value = e.loaded / e.total;
+    status(e.loaded < e.total ? `Uploading ${file.name}: ${Math.round(100 * e.loaded / e.total)}% of ${mb} MB…` : `Checking ${file.name}…`);
+  };
+  const done = () => { uploading = false; $('upload').disabled = false; prog.style.display = 'none'; $('upFile').value = ''; };
+  xhr.onload = () => {
+    done();
+    let j; try { j = JSON.parse(xhr.responseText); } catch { j = {error: xhr.statusText || 'Upload failed'}; }
+    if (xhr.status !== 200) { status('Upload failed: ' + j.error, true); return; }
+    applyConfig(j); status(`Uploaded ${file.name} and switched to it. Query it as data or ${currentView}, e.g. SELECT * FROM ${currentView} LIMIT 100`); loadSchema();
+  };
+  xhr.onerror = () => { done(); status('Upload failed: network error', true); };
+  xhr.send(fd);
+}
+$('upload').onclick = () => $('upFile').click();
+$('upFile').onchange = () => uploadFile($('upFile').files[0]);
+
+let dragDepth = 0;
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+addEventListener('dragenter', e => { if (hasFiles(e)) { dragDepth++; document.body.classList.add('dragging'); } });
+addEventListener('dragleave', e => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; document.body.classList.remove('dragging'); } });
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('drop', e => {
+  if (!hasFiles(e)) return;
+  e.preventDefault(); e.stopPropagation(); dragDepth = 0; document.body.classList.remove('dragging');
+  uploadFile(e.dataTransfer.files[0]);
+}, true);
+
+/* ---------- theme ---------- */
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function paintThemeButton() { $('theme').textContent = isDark() ? '☀' : '☾'; }
+$('theme').onclick = () => {
+  const t = isDark() ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('parq-reader.theme', t);
+  if (window.monaco) monaco.editor.setTheme(t === 'dark' ? 'vs-dark' : 'vs');
+  paintThemeButton();
+};
+paintThemeButton();
+
+renderHist();
+loadConfig().then(loadSchema);
+</script>
+</body>
+</html>
