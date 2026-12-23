@@ -227,6 +227,18 @@ const oneLine = s => s.replace(/\s+/g, ' ').trim();
 // storage keys keep the old project name so saved SQL, history and theme carry over
 const STORE = 'parq-reader.sql', HIST = 'parq-reader.history', HIST_MAX = 100;
 const MAX_CELLS = 60000;  // cap on table cells drawn, so wide results don't freeze the tab
+// crypto.randomUUID and navigator.clipboard only exist on HTTPS or localhost pages; Parqly is often opened over
+// plain http://<vm-ip>:5055, so both get fallbacks that work there too
+const uuid = () => crypto.randomUUID ? crypto.randomUUID()
+  : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, c => (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
+async function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  const ta = Object.assign(document.createElement('textarea'), {value: text});
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand('copy'); ta.remove();
+  if (!ok) throw new Error('the browser blocked copying');
+}
 const post = (url, body) => fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 
 let columns = [], codebook = {}, editor, ranDecor;
@@ -360,7 +372,7 @@ async function run(all) {
   const t = all ? {sql: editor.getValue(), statements: statements(editor.getValue()).map(s => s.text)} : target();
   if (!t.statements.length) { status('Nothing to run', true); return; }
   flash(t.range);
-  const qid = crypto.randomUUID();
+  const qid = uuid();
   setBusy(qid); status(t.statements.length > 1 ? `Running ${t.statements.length} statements…` : 'Running…');
   const t0 = performance.now();
   try {
@@ -440,7 +452,7 @@ async function copyTsv(x, say = status) {
   if (!x || x.error || !x.columns?.length) { say('No result to copy', true); return; }
   const cell = v => v === null ? '' : String(typeof v === 'object' ? JSON.stringify(v) : v).replace(/[\t\n\r]+/g, ' ');
   const tsv = [x.columns.map(cell).join('\t'), ...x.view.map(r => r.map(cell).join('\t'))].join('\n');
-  try { await navigator.clipboard.writeText(tsv); say(`Copied ${x.view.length.toLocaleString()} row(s) × ${x.columns.length} column(s) as TSV${x.truncated ? ' (only the fetched rows — download for all)' : ''}`); }
+  try { await copyText(tsv); say(`Copied ${x.view.length.toLocaleString()} row(s) × ${x.columns.length} column(s) as TSV${x.truncated ? ' (only the fetched rows — download for all)' : ''}`); }
   catch (e) { say('Copy failed: ' + e, true); }
 }
 $('copyTsv').onclick = () => copyTsv(run_?.results[run_.active]);
@@ -457,7 +469,7 @@ async function download(fmt, opts = {}) {
     else stmts = target().statements;
   }
   if (!stmts.length) { say('Nothing to download', true); return; }
-  const qid = crypto.randomUUID();
+  const qid = uuid();
   setBusy(qid); say(`Preparing ${fmt.toUpperCase()}… (runs the full query)`);
   try {
     const r = await post('/api/download', {qid, statements: stmts, format: fmt, session: opts.session});
@@ -627,7 +639,7 @@ function addCell(sql = '', after = null, saved = null) {
     glyphMargin: false, folding: false, lineDecorationsWidth: 8, overviewRulerLanes: 0, renderLineHighlightOnlyWhenFocus: true,
     scrollbar: {alwaysConsumeMouseWheel: false, vertical: 'hidden'}, padding: {top: 6, bottom: 6},
   });
-  const c = {id: crypto.randomUUID(), editor: ed, el, wrap, count: saved?.count ?? null, out: saved?.out || null, savedOut: !!saved?.out};
+  const c = {id: uuid(), editor: ed, el, wrap, count: saved?.count ?? null, out: saved?.out || null, savedOut: !!saved?.out};
   if (c.out && !c.out.error) { c.out.view = c.out.rows || []; c.out.sort = null; }
   const i = after ? nb.cells.indexOf(after) + 1 : nb.cells.length;
   nb.cells.splice(i, 0, c);
@@ -711,7 +723,7 @@ async function runCell(c) {
   if (busyQid) return false;
   const sql = c.editor.getValue(), stmts = statements(sql).map(s => s.text);
   if (!stmts.length) { c.out = null; c.count = null; renderCellOut(c); return true; }
-  const qid = crypto.randomUUID();
+  const qid = uuid();
   setBusy(qid); c.running = true; renderCellOut(c);
   let ok = false;
   try {
@@ -814,7 +826,7 @@ function clearNotebook() {
 async function newNotebook() {
   if (nb && savePending) await saveNotebook();
   clearNotebook();
-  const id = crypto.randomUUID();
+  const id = uuid();
   nb = {id, session: id, cells: [], loading: true};
   execCount = 0; $('nbName').value = ''; $('nbSaved').textContent = ''; nbStatus('');
   localStorage.setItem(NB_KEY, nb.id);
@@ -861,7 +873,7 @@ async function saveAs() {
   if (!name) return;
   if (savedNotebooks.some(n => n.name === name && n.id !== nb.id) && !confirm(`A notebook called "${name}" exists. Save another one with the same name?`)) return;
   if (savePending) await saveNotebook();        // keep the original's latest edits in the original
-  nb.id = crypto.randomUUID();                  // nb.session stays: tables made so far are still there
+  nb.id = uuid();                  // nb.session stays: tables made so far are still there
   localStorage.setItem(NB_KEY, nb.id);
   $('nbName').value = name;
   await saveNow();
@@ -903,7 +915,7 @@ async function importNotebook(file) {
   } catch (e) { nbStatus(`Could not import ${file.name}: ${e.message}`, true); return; }
   if (!cells.length) { nbStatus(`${file.name} has no SQL in it`, true); return; }
   if (savedNotebooks.some(n => n.name === name)) name += ' (imported)';
-  await loadNotebook({id: crypto.randomUUID(), name, cells}, true);
+  await loadNotebook({id: uuid(), name, cells}, true);
   nbStatus(`Imported ${file.name}: ${cells.length} cell(s). Saved as "${$('nbName').value}". Run all to rebuild any tables it creates.`);
 }
 
