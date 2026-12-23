@@ -50,11 +50,55 @@
   #cols .top { display: flex; justify-content: space-between; gap: 6px; }
   #cols .t { color: var(--faint); font-size: 11px; white-space: nowrap; }
   #cols .ds { color: var(--faint); font: 11px system-ui, sans-serif; }
-  #hist > div { padding: 5px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
-  #hist pre { margin: 0; white-space: pre-wrap; max-height: 5.6em; overflow: hidden; }
-  #hist .when { color: var(--faint); font: 11px system-ui, sans-serif; }
+  #hist > div, #saved .item { padding: 5px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
+  #saved .item:hover { background: var(--hover); }
+  #hist pre, #saved pre { margin: 0; white-space: pre-wrap; max-height: 5.6em; overflow: hidden; }
+  #hist .when, #saved .when { color: var(--faint); font: 11px system-ui, sans-serif; }
   #hist .when.err { color: var(--err); }
+  .badge { font: 10px system-ui, sans-serif; padding: 0 5px; border-radius: 8px; background: var(--tab-on); color: var(--accent); margin-left: 4px; }
+  #saved h4 { margin: 10px 0 4px; font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: flex; align-items: center; }
+  #saved .item { display: flex; gap: 6px; align-items: flex-start; }
+  #saved .item > div { flex: 1; min-width: 0; }
+  #saved .item .nm { font: 600 12px system-ui, sans-serif; }
+  #saved .item.on .nm { color: var(--accent); }
+  .x { border: 0; background: none; color: var(--faint); padding: 0 4px; font-size: 14px; line-height: 1; }
+  .x:hover { color: var(--err); }
   section { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 10px; gap: 8px; }
+  .mode { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; }
+  .seg button:first-child { border-radius: 4px 0 0 4px; }
+  .seg button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+  .seg button.on { background: var(--tab-on); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  /* notebook */
+  #nbName { flex: 0 1 320px; padding: 5px 8px; border: 1px solid var(--input-border); border-radius: 4px; background: var(--panel); color: var(--fg); font: 600 13px system-ui, sans-serif; }
+  #cells { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px 2px 40vh; }
+  .cell { display: flex; gap: 6px; border-left: 3px solid transparent; padding-left: 4px; }
+  .cell.active { border-left-color: var(--accent); }
+  .gutter { width: 52px; flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 6px; }
+  .count { font: 12px monospace; color: var(--faint); }
+  .cell.running .count { color: var(--accent); }
+  .crun { padding: 2px 9px; }
+  body.busy .crun, body.busy #nbRunAll, body.busy #nbRestartRun { opacity: .5; pointer-events: none; }
+  .cbody { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  .ctop { display: flex; justify-content: flex-end; gap: 2px; margin-bottom: -2px; }
+  .ctop button { padding: 0 7px; font-size: 12px; border-color: transparent; background: none; color: var(--faint); }
+  .ctop button:hover { color: var(--fg); border-color: var(--input-border); }
+  .ced { border: 1px solid var(--input-border); border-radius: 4px; background: var(--panel); height: 40px; overflow: hidden; }
+  .cell.active .ced { border-color: var(--accent); }
+  .cstat { font-size: 12px; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .cstat .msg { white-space: pre-wrap; }
+  .cstat.err .msg { color: var(--err); font-family: monospace; }
+  .cstat button { padding: 1px 7px; font-size: 11px; }
+  .ctable { max-height: 420px; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: 4px; }
+  .ctable:empty { display: none; }
+  .ctable .msg { padding: 6px 8px; margin: 0; }
+  #nbAdd { align-self: flex-start; margin-left: 62px; }
+  #nbMode > .bar { position: relative; }
+  .menu { position: absolute; right: 120px; top: 100%; z-index: 20; display: flex; flex-direction: column; background: var(--panel);
+          border: 1px solid var(--input-border); border-radius: 4px; box-shadow: 0 4px 14px rgba(0,0,0,.15); padding: 4px; }
+  .menu button { border: 0; text-align: left; white-space: nowrap; }
+  .menu button:hover { background: var(--hover); }
   #editorWrap { height: 260px; min-height: 80px; resize: vertical; overflow: hidden; border: 1px solid var(--input-border); border-radius: 4px; background: var(--panel); }
   #editor { width: 100%; height: 100%; }
   .ran-stmt { background: var(--ran); }
@@ -107,24 +151,34 @@
 </header>
 <main>
   <aside>
-    <div class="tabs"><button class="on" data-side="colsPane">Columns</button><button data-side="histPane">History</button></div>
+    <div class="tabs"><button class="on" data-side="colsPane">Columns</button><button data-side="savedPane">Saved</button><button data-side="histPane">History</button></div>
     <div id="colsPane" style="display:flex;flex-direction:column;flex:1;min-height:0">
       <input id="filter" placeholder="Search columns and descriptions…">
       <div id="cols" class="list"></div>
     </div>
+    <div id="savedPane" style="display:none;flex-direction:column;flex:1;min-height:0">
+      <input id="savedFilter" placeholder="Search saved notebooks and queries…">
+      <div id="saved" class="list"></div>
+    </div>
     <div id="histPane" style="display:none;flex-direction:column;flex:1;min-height:0">
-      <div class="bar" style="padding:8px"><span class="hint">Click to add to the editor</span><span class="spacer"></span><button id="clearHist">Clear</button></div>
+      <div class="bar" style="padding:8px"><span class="hint">Click to add to the editor / notebook</span><span class="spacer"></span><button id="clearHist">Clear</button></div>
       <div id="hist" class="list"></div>
     </div>
   </aside>
   <section>
+    <div class="bar">
+      <span class="seg"><button id="modeEditor" class="on">Editor</button><button id="modeNotebook">Notebook</button></span>
+      <label>Show rows <input type="number" id="limit" min="1"></label>
+      <span class="spacer"></span>
+      <span class="hint" id="modeHint"></span>
+    </div>
+    <div id="editorMode" class="mode">
     <div id="editorWrap"><div id="editor"></div></div>
     <div class="bar">
       <button class="primary" id="run" title="Ctrl+Enter">Run selection / statement</button>
       <button id="runAll" title="Ctrl+Shift+Enter">Run all</button>
       <button class="danger" id="cancel" style="display:none">Cancel</button>
-      <label>Show rows <input type="number" id="limit" min="1"></label>
-      <span class="hint">Ctrl+Enter runs the selection, or the statement at the cursor (statements end at <code>;</code> or a blank line)</span>
+      <button id="saveQuery" title="Save the selection (or the whole editor) as a named query">Save query</button>
       <span class="spacer"></span>
       <button id="copyTsv" title="Copy the fetched rows of the shown result, for pasting into Excel/Sheets">Copy as TSV</button>
       <span>Download shown result:</span>
@@ -135,6 +189,32 @@
     <div id="status"></div>
     <div id="rtabs"></div>
     <div id="out"></div>
+    </div>
+    <div id="nbMode" class="mode" style="display:none">
+      <div class="bar">
+        <input id="nbName" placeholder="Untitled notebook" title="Notebook name">
+        <span class="hint" id="nbSaved"></span>
+        <span class="spacer"></span>
+        <button class="primary" id="nbRunAll" title="Run every cell from the top, stopping at the first error">Run all</button>
+        <button class="danger" id="nbStop" style="display:none">Stop</button>
+        <button id="nbRestart" title="Start a fresh DuckDB session: tables and settings made by earlier cells are dropped">Restart session</button>
+        <button id="nbRestartRun">Restart &amp; run all</button>
+        <button id="nbSave" title="Save now (Ctrl+S). Notebooks also save automatically as you work">Save</button>
+        <button id="nbSaveAs" title="Save a copy under a new name and keep working on the copy">Save as…</button>
+        <button id="nbExport" title="Download the notebook as a file">Export ▾</button>
+        <button id="nbImport" title="Open a notebook file (.json exported from Parqly, or a .sql file)">Import…</button>
+        <input type="file" id="nbImportFile" accept=".json,.sql,.txt" hidden>
+        <button id="nbNew">New notebook</button>
+        <div id="exportMenu" class="menu" style="display:none">
+          <button data-exp="json">Notebook with outputs (.json)</button>
+          <button data-exp="sql">SQL script (.sql)</button>
+        </div>
+      </div>
+      <div class="hint">Shift+Enter runs a cell and moves to the next · Ctrl+Enter runs it in place · Alt+Enter runs it and adds a cell below.
+        Cells share one DuckDB session, so a table you <code>CREATE</code> in one cell can be used in later ones. Notebooks save automatically (Saved tab).</div>
+      <div id="nbStatus" class="hint"></div>
+      <div id="cells"><button id="nbAdd">+ Add cell</button></div>
+    </div>
   </section>
 </main>
 <div id="drop">Drop a .parquet file to upload it</div>
@@ -159,7 +239,8 @@ function setBusy(qid) {
   busyQid = qid;
   $('run').disabled = $('runAll').disabled = !!qid;
   document.querySelectorAll('[data-fmt]').forEach(b => b.disabled = !!qid);
-  $('cancel').style.display = qid ? '' : 'none';
+  $('cancel').style.display = $('nbStop').style.display = qid ? '' : 'none';
+  document.body.classList.toggle('busy', !!qid);
 }
 
 /* ---------- config / schema / codebook ---------- */
@@ -228,8 +309,9 @@ function renderCols() {
 /* ---------- editor helpers ---------- */
 
 function insertAtCursor(text) {
-  editor.executeEdits('ins', [{range: editor.getSelection(), text, forceMoveMarkers: true}]);
-  editor.focus();
+  const ed = (mode === 'notebook' ? activeCell()?.editor : editor) || editor;
+  ed.executeEdits('ins', [{range: ed.getSelection(), text, forceMoveMarkers: true}]);
+  ed.focus();
 }
 
 // Split into statements. A statement ends at ';' (outside quotes and comments) or at a blank line.
@@ -282,7 +364,7 @@ async function run(all) {
   setBusy(qid); status(t.statements.length > 1 ? `Running ${t.statements.length} statements…` : 'Running…');
   const t0 = performance.now();
   try {
-    const r = await post('/api/query', {qid, statements: t.statements, limit: +$('limit').value});
+    const r = await post('/api/query', {qid, statements: t.statements, sql: t.sql, limit: +$('limit').value});
     const j = await r.json();
     if (!r.ok) { status(j.error, true); return; }
     const results = j.results;
@@ -301,14 +383,13 @@ async function run(all) {
         + `${last.truncated ? ' shown (more available — download for all)' : ''} · query ${last.elapsed_ms} ms · total ${total} ms`
         + notes.map(n => '\nNote: ' + n).join(''));
     }
-    addHistory(t.sql, errAt >= 0 ? null : last.rows.length, total, last.truncated);
   } catch (e) { status(String(e), true); }
-  finally { setBusy(null); }
+  finally { setBusy(null); loadHistory(); }
 }
 
 $('cancel').onclick = () => { if (busyQid) { post('/api/cancel/' + busyQid, {}); status('Cancelling…'); } };
 
-/* ---------- results ---------- */
+/* ---------- results (shared by the editor and notebook cells) ---------- */
 
 function renderTabs() {
   const rs = run_?.results || [];
@@ -318,12 +399,11 @@ function renderTabs() {
 
 $('rtabs').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { run_.active = +b.dataset.i; renderTabs(); renderResult(); } };
 
-function renderResult() {
-  const x = run_?.results[run_.active];
-  if (!x) { $('out').innerHTML = ''; return; }
-  if (x.error) { $('out').innerHTML = `<pre class="msg err">${esc(x.error)}</pre>`; return; }
-  if (!x.columns.length) { $('out').innerHTML = '<p class="msg">OK (no result set)</p>'; return; }
-  const cap = Math.max(10, Math.floor(MAX_CELLS / x.columns.length));
+function resultHTML(x, maxCells = MAX_CELLS) {
+  if (!x) return '';
+  if (x.error) return `<pre class="msg err">${esc(x.error)}</pre>`;
+  if (!x.columns.length) return '<p class="msg">OK (no result set)</p>';
+  const cap = Math.max(10, Math.floor(maxCells / x.columns.length));
   const rows = x.view.slice(0, cap);
   let h = rows.length < x.view.length
     ? `<div class="note">Showing ${rows.length.toLocaleString()} of ${x.view.length.toLocaleString()} fetched rows because the result has ${x.columns.length.toLocaleString()} columns. Select fewer columns, or use Copy / Download for all rows.</div>` : '';
@@ -333,16 +413,15 @@ function renderResult() {
     h += `<tr><td class="n">${i + 1}</td>` + row.map(v => v === null ? '<td class="null">NULL</td>'
       : `<td${typeof v === 'number' ? ' class="num"' : ''}>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</td>`).join('') + '</tr>';
   });
-  $('out').innerHTML = h + '</tbody></table>';
+  return h + '</tbody></table>';
 }
 
+function renderResult() { $('out').innerHTML = resultHTML(run_?.results[run_.active]); }
+
 // click a header: sort the fetched rows (asc → desc → original order); NULLs always last
-$('out').onclick = e => {
-  const th = e.target.closest('th[data-c]'); const x = run_?.results[run_.active];
-  if (!th || !x) return;
-  const col = +th.dataset.c;
+function sortResult(x, col) {
   const dir = x.sort?.col !== col ? 1 : x.sort.dir === 1 ? -1 : 0;
-  if (!dir) { x.sort = null; x.view = x.rows; renderResult(); return; }
+  if (!dir) { x.sort = null; x.view = x.rows; return; }
   x.sort = {col, dir};
   x.view = [...x.rows].sort((a, b) => {
     const p = a[col], q = b[col];
@@ -350,94 +429,523 @@ $('out').onclick = e => {
     if (typeof p === 'number' && typeof q === 'number') return (p - q) * dir;
     return String(p).localeCompare(String(q), undefined, {numeric: true}) * dir;
   });
-  renderResult();
+}
+
+$('out').onclick = e => {
+  const th = e.target.closest('th[data-c]'); const x = run_?.results[run_.active];
+  if (th && x) { sortResult(x, +th.dataset.c); renderResult(); }
 };
 
-$('copyTsv').onclick = async () => {
-  const x = run_?.results[run_.active];
-  if (!x || x.error || !x.columns.length) { status('No result to copy', true); return; }
+async function copyTsv(x, say = status) {
+  if (!x || x.error || !x.columns?.length) { say('No result to copy', true); return; }
   const cell = v => v === null ? '' : String(typeof v === 'object' ? JSON.stringify(v) : v).replace(/[\t\n\r]+/g, ' ');
   const tsv = [x.columns.map(cell).join('\t'), ...x.view.map(r => r.map(cell).join('\t'))].join('\n');
-  try { await navigator.clipboard.writeText(tsv); status(`Copied ${x.view.length.toLocaleString()} row(s) × ${x.columns.length} column(s) as TSV${x.truncated ? ' (only the fetched rows — download for all)' : ''}`); }
-  catch (e) { status('Copy failed: ' + e, true); }
-};
+  try { await navigator.clipboard.writeText(tsv); say(`Copied ${x.view.length.toLocaleString()} row(s) × ${x.columns.length} column(s) as TSV${x.truncated ? ' (only the fetched rows — download for all)' : ''}`); }
+  catch (e) { say('Copy failed: ' + e, true); }
+}
+$('copyTsv').onclick = () => copyTsv(run_?.results[run_.active]);
 
-/* ---------- download (the shown result tab; earlier statements run first as setup) ---------- */
+/* ---------- download (editor: the shown result tab, earlier statements run first as setup;
+   notebook: the cell's last statement, run in the notebook's session) ---------- */
 
-async function download(fmt) {
+async function download(fmt, opts = {}) {
   if (busyQid) return;
-  let stmts;
-  if (run_ && run_.results[run_.active] && !run_.results[run_.active].error) stmts = run_.statements.slice(0, run_.active + 1);
-  else stmts = target().statements;
-  if (!stmts.length) { status('Nothing to download', true); return; }
+  const say = opts.say || status;
+  let stmts = opts.statements;
+  if (!stmts) {
+    if (run_ && run_.results[run_.active] && !run_.results[run_.active].error) stmts = run_.statements.slice(0, run_.active + 1);
+    else stmts = target().statements;
+  }
+  if (!stmts.length) { say('Nothing to download', true); return; }
   const qid = crypto.randomUUID();
-  setBusy(qid); status(`Preparing ${fmt.toUpperCase()}… (runs the full query)`);
+  setBusy(qid); say(`Preparing ${fmt.toUpperCase()}… (runs the full query)`);
   try {
-    const r = await post('/api/download', {qid, statements: stmts, format: fmt});
-    if (!r.ok) { const j = await r.json().catch(() => ({error: r.statusText})); status('Download failed: ' + j.error, true); return; }
+    const r = await post('/api/download', {qid, statements: stmts, format: fmt, session: opts.session});
+    if (!r.ok) { const j = await r.json().catch(() => ({error: r.statusText})); say('Download failed: ' + j.error, true); return; }
     const blob = await r.blob();
     const name = (r.headers.get('Content-Disposition') || '').match(/filename="?([^";]+)/)?.[1] || `query.${fmt}`;
     const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(blob), download: name});
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    status(`Downloaded ${name} (${(blob.size / 1048576).toFixed(2)} MB)`);
-  } catch (e) { status('Download failed: ' + e, true); }
+    say(`Downloaded ${name} (${(blob.size / 1048576).toFixed(2)} MB)`);
+  } catch (e) { say('Download failed: ' + e, true); }
   finally { setBusy(null); }
 }
-document.querySelectorAll('[data-fmt]').forEach(b => b.onclick = () => download(b.dataset.fmt));
+document.querySelectorAll('#editorMode [data-fmt]').forEach(b => b.onclick = () => download(b.dataset.fmt));
 
-/* ---------- history ---------- */
+/* ---------- putting SQL from History / Saved into the editor or the notebook ---------- */
 
-const getHist = () => { try { return JSON.parse(localStorage.getItem(HIST)) || []; } catch { return []; } };
-
-function addHistory(sql, rows, ms, more) {
-  const h = getHist().filter(e => e.sql.trim() !== sql.trim());
-  h.unshift({sql: sql.trim(), at: Date.now(), rows, ms, more});
-  localStorage.setItem(HIST, JSON.stringify(h.slice(0, HIST_MAX)));
-  renderHist();
-}
-
-function renderHist() {
-  const h = getHist();
-  $('hist').innerHTML = h.length ? h.map((e, i) => {
-    const when = new Date(e.at).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
-    const res = e.rows === null ? 'failed' : `${e.rows.toLocaleString()}${e.more ? '+' : ''} rows · ${e.ms} ms`;
-    return `<div data-h="${i}"><pre>${esc(e.sql)}</pre><div class="when ${e.rows === null ? 'err' : ''}">${when} · ${res}</div></div>`;
-  }).join('') : '<p class="hint">No queries yet</p>';
-}
-
-// click: append the query to the end of the editor and select it, so Ctrl+Enter runs it
-$('hist').onclick = e => {
-  const d = e.target.closest('[data-h]'); if (!d) return;
-  const sql = getHist()[+d.dataset.h].sql;
+// editor: append to the end and select it, so Ctrl+Enter runs it. notebook: new cell below the active one
+function useSql(sql) {
+  if (mode === 'notebook') { const c = addCell(sql, activeCell()); c.editor.focus(); return; }
   const model = editor.getModel(), last = model.getLineCount(), endCol = model.getLineMaxColumn(last);
   const prefix = model.getValue().trim() ? (model.getValue().trimEnd().endsWith(';') ? '\n\n' : ';\n\n') : '';
   editor.executeEdits('hist', [{range: new monaco.Range(last, endCol, last, endCol), text: prefix + sql + ';'}]);
   const end = model.getLineCount(), startLine = end - sql.split('\n').length + 1;
   editor.setSelection(new monaco.Range(startLine, 1, end, model.getLineMaxColumn(end)));
   editor.revealLineInCenter(end); editor.focus();
+}
+
+const when = t => new Date(t * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+
+/* ---------- history (kept on the server, in parqly.db) ---------- */
+
+let hist = [];
+async function loadHistory() {
+  try { hist = await (await fetch('/api/history')).json(); } catch { return; }
+  // one-off: move history this browser kept locally before it lived on the server
+  const local = (() => { try { return JSON.parse(localStorage.getItem(HIST)) || []; } catch { return []; } })();
+  if (local.length) {
+    const r = await post('/api/history/import', local).catch(() => null);
+    if (r?.ok) { localStorage.removeItem(HIST); hist = await (await fetch('/api/history')).json(); }
+  }
+  renderHist();
+}
+
+function renderHist() {
+  $('hist').innerHTML = hist.length ? hist.map((e, i) => {
+    const res = !e.ok ? 'failed' : `${(e.rows ?? 0).toLocaleString()}${e.more ? '+' : ''} rows · ${e.ms ?? '?'} ms`;
+    return `<div data-h="${i}" title="${e.error ? esc(e.error) : ''}"><pre>${esc(e.sql)}</pre><div class="when ${e.ok ? '' : 'err'}">${when(e.at)} · ${res}`
+      + `${e.source === 'notebook' ? '<span class="badge">notebook</span>' : ''}</div></div>`;
+  }).join('') : '<p class="hint">No queries yet</p>';
+}
+$('hist').onclick = e => { const d = e.target.closest('[data-h]'); if (d) useSql(hist[+d.dataset.h].sql); };
+$('clearHist').onclick = async () => { if (confirm('Clear query history for everyone using this server?')) { await fetch('/api/history', {method: 'DELETE'}); loadHistory(); } };
+
+/* ---------- saved notebooks and queries (parqly.db) ---------- */
+
+let savedQueries = [], savedNotebooks = [];
+async function loadSaved() {
+  try {
+    [savedNotebooks, savedQueries] = await Promise.all([fetch('/api/notebooks').then(r => r.json()), fetch('/api/queries').then(r => r.json())]);
+  } catch { return; }
+  renderSaved();
+}
+
+function renderSaved() {
+  const f = $('savedFilter').value.toLowerCase().trim();
+  const nbs = savedNotebooks.filter(n => !f || n.name.toLowerCase().includes(f));
+  const qs = savedQueries.filter(q => !f || (q.name + ' ' + q.sql).toLowerCase().includes(f));
+  $('saved').innerHTML =
+    `<h4>Notebooks (${nbs.length})<span class="spacer"></span><button class="x" data-newnb title="New notebook">＋</button></h4>`
+    + (nbs.map(n => `<div class="item ${nb && n.id === nb.id ? 'on' : ''}" data-nb="${esc(n.id)}"><div><div class="nm">${esc(n.name)}</div>`
+      + `<div class="when">${n.n_cells} cell${n.n_cells === 1 ? '' : 's'} · saved ${when(n.updated)}</div></div>`
+      + `<button class="x" data-delnb="${esc(n.id)}" title="Delete notebook">✕</button></div>`).join('') || '<p class="hint">None yet: notebooks save themselves as you work</p>')
+    + `<h4>Queries (${qs.length})</h4>`
+    + (qs.map(q => `<div class="item" data-q="${esc(q.id)}" title="Click to add to the ${mode === 'notebook' ? 'notebook' : 'editor'}"><div><div class="nm">${esc(q.name)}</div>`
+      + `<pre>${esc(q.sql)}</pre><div class="when">saved ${when(q.updated)}</div></div>`
+      + `<button class="x" data-delq="${esc(q.id)}" title="Delete query">✕</button></div>`).join('') || '<p class="hint">None yet: use Save query, or 💾 on a notebook cell</p>');
+}
+$('savedFilter').oninput = renderSaved;
+
+$('saved').onclick = async e => {
+  const t = e.target;
+  if (t.closest('[data-newnb]')) { setMode('notebook'); newNotebook(); return; }
+  const delq = t.closest('[data-delq]'), delnb = t.closest('[data-delnb]');
+  if (delq) {
+    const q = savedQueries.find(q => q.id === delq.dataset.delq);
+    if (confirm(`Delete saved query "${q.name}"?`)) { await fetch('/api/queries/' + q.id, {method: 'DELETE'}); loadSaved(); }
+    return;
+  }
+  if (delnb) {
+    const n = savedNotebooks.find(n => n.id === delnb.dataset.delnb);
+    if (!confirm(`Delete notebook "${n.name}"?`)) return;
+    await fetch('/api/notebooks/' + n.id, {method: 'DELETE'});
+    if (nb && nb.id === n.id) { nb.deleted = true; newNotebook(); }
+    loadSaved(); return;
+  }
+  const qi = t.closest('[data-q]'), ni = t.closest('[data-nb]');
+  if (qi) useSql(savedQueries.find(q => q.id === qi.dataset.q).sql);
+  else if (ni) { setMode('notebook'); openNotebook(ni.dataset.nb); }
 };
-$('clearHist').onclick = () => { if (confirm('Clear query history?')) { localStorage.removeItem(HIST); renderHist(); } };
+
+async function saveQuery(sql, suggested, say = status) {
+  sql = (sql || '').trim();
+  if (!sql) { say('Nothing to save', true); return; }
+  const name = (prompt('Name for this query:', suggested || oneLine(sql).slice(0, 60)) || '').trim();
+  if (!name) return;
+  if (savedQueries.some(q => q.name === name) && !confirm(`A saved query called "${name}" exists. Replace it?`)) return;
+  const r = await post('/api/queries', {name, sql});
+  const j = await r.json();
+  if (!r.ok) { say(j.error, true); return; }
+  say(`Saved query "${name}"${j.replaced ? ' (replaced the earlier one)' : ''}`);
+  loadSaved();
+}
+$('saveQuery').onclick = () => {
+  const sel = editor.getSelection();
+  saveQuery(sel.isEmpty() ? editor.getValue() : editor.getModel().getValueInRange(sel));
+};
+
+/* ---------- mode: editor / notebook ---------- */
+
+let mode = 'editor';
+function setMode(m) {
+  mode = m;
+  localStorage.setItem('parqly.mode', m);
+  $('editorMode').style.display = m === 'editor' ? 'flex' : 'none';
+  $('nbMode').style.display = m === 'notebook' ? 'flex' : 'none';
+  $('modeEditor').classList.toggle('on', m === 'editor');
+  $('modeNotebook').classList.toggle('on', m === 'notebook');
+  $('modeHint').textContent = m === 'editor' ? 'Ctrl+Enter runs the selection, or the statement at the cursor (statements end at ; or a blank line)' : '';
+  if (m === 'notebook') requestAnimationFrame(() => nb?.cells.forEach(fitCell));
+  renderSaved();
+}
+$('modeEditor').onclick = () => setMode('editor');
+$('modeNotebook').onclick = () => setMode('notebook');
+
+/* ---------- notebook ---------- */
+
+let nb = null;          // {id, name, cells: [{id, editor, el, count, out}]}
+let execCount = 0, stopAll = false, saveTimer = null, savePending = false;
+const NB_KEY = 'parqly.notebook';
+const SAVE_CELLS = 250000;   // values kept per cell output in a saved notebook: all fetched rows unless the result is very wide
+const nbStatus = (msg, err) => { $('nbStatus').textContent = msg || ''; $('nbStatus').style.color = err ? 'var(--err)' : ''; };
+
+const activeCell = () => nb?.cells.find(c => c.el.classList.contains('active')) || nb?.cells[nb.cells.length - 1];
+function setActive(cell) { nb.cells.forEach(c => c.el.classList.toggle('active', c === cell)); }
+
+function fitCell(c) {
+  if (!c.el.offsetWidth) return;  // hidden: measured when the notebook is shown
+  const h = Math.min(Math.max(c.editor.getContentHeight(), 38), 640);
+  c.wrap.style.height = h + 'px';
+  c.editor.layout();
+}
+
+function addCell(sql = '', after = null, saved = null) {
+  const el = document.createElement('div');
+  el.className = 'cell';
+  el.innerHTML = `<div class="gutter"><span class="count">[ ]</span><button class="crun" title="Run cell (Ctrl+Enter)">▶</button></div>
+    <div class="cbody"><div class="ctop">
+      <button data-a="save" title="Save this cell as a named query">💾</button><button data-a="up" title="Move up">↑</button>
+      <button data-a="down" title="Move down">↓</button><button data-a="add" title="Add a cell below">＋</button><button data-a="del" title="Delete cell">✕</button>
+    </div><div class="ced"></div><div class="cstat"></div><div class="ctable"></div></div>`;
+  const anchor = after ? after.el.nextSibling : $('nbAdd');
+  $('cells').insertBefore(el, anchor);
+  const wrap = el.querySelector('.ced');
+  const ed = monaco.editor.create(wrap, {
+    value: sql, language: 'sql', automaticLayout: true, fontSize: 13, fontFamily: EDITOR_FONT,
+    minimap: {enabled: false}, wordWrap: 'on', scrollBeyondLastLine: false, tabSize: 2, lineNumbers: 'off',
+    glyphMargin: false, folding: false, lineDecorationsWidth: 8, overviewRulerLanes: 0, renderLineHighlightOnlyWhenFocus: true,
+    scrollbar: {alwaysConsumeMouseWheel: false, vertical: 'hidden'}, padding: {top: 6, bottom: 6},
+  });
+  const c = {id: crypto.randomUUID(), editor: ed, el, wrap, count: saved?.count ?? null, out: saved?.out || null, savedOut: !!saved?.out};
+  if (c.out && !c.out.error) { c.out.view = c.out.rows || []; c.out.sort = null; }
+  const i = after ? nb.cells.indexOf(after) + 1 : nb.cells.length;
+  nb.cells.splice(i, 0, c);
+  ed.onDidContentSizeChange(() => fitCell(c));
+  ed.onDidChangeModelContent(() => scheduleSave());
+  ed.onDidFocusEditorText(() => setActive(c));
+  ed.addAction({id: 'run-cell', label: 'Run cell', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter], run: () => runCell(c)});
+  ed.addAction({id: 'run-next', label: 'Run cell and go to next', keybindings: [monaco.KeyMod.Shift | monaco.KeyCode.Enter], run: async () => {
+    const next = nb.cells[nb.cells.indexOf(c) + 1] || addCell('', c);
+    next.editor.focus();
+    runCell(c);
+  }});
+  ed.addAction({id: 'run-insert', label: 'Run cell and insert below', keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.Enter], run: () => {
+    addCell('', c).editor.focus(); runCell(c);
+  }});
+  el.querySelector('.crun').onclick = () => runCell(c);
+  el.querySelector('.ctop').onclick = e => {
+    const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
+    const idx = nb.cells.indexOf(c);
+    if (a === 'add') addCell('', c).editor.focus();
+    if (a === 'save') saveQuery(ed.getValue(), null, (m, err) => cellMsg(c, m, err));
+    if (a === 'del') {
+      if (ed.getValue().trim() && !confirm('Delete this cell?')) return;
+      ed.dispose(); el.remove(); nb.cells.splice(idx, 1);
+      if (!nb.cells.length) addCell();
+      scheduleSave();
+    }
+    if ((a === 'up' && idx > 0) || (a === 'down' && idx < nb.cells.length - 1)) {
+      const j = a === 'up' ? idx - 1 : idx + 1, other = nb.cells[j];
+      nb.cells[idx] = other; nb.cells[j] = c;
+      if (a === 'up') $('cells').insertBefore(el, other.el); else $('cells').insertBefore(other.el, el);
+      scheduleSave();
+    }
+  };
+  el.addEventListener('mousedown', () => setActive(c));
+  // output: sort on header click, copy / download buttons
+  el.querySelector('.ctable').onclick = e => {
+    const th = e.target.closest('th[data-c]');
+    if (th && c.out && !c.out.error) { sortResult(c.out, +th.dataset.c); renderCellOut(c); }
+  };
+  el.querySelector('.cstat').onclick = e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const say = (m, err) => cellMsg(c, m, err);
+    if (b.dataset.act === 'tsv') copyTsv(c.out, say);
+    else download(b.dataset.act, {statements: statements(ed.getValue()).map(s => s.text).slice(-1), session: nb.session, say});
+  };
+  renderCellOut(c);
+  requestAnimationFrame(() => fitCell(c));
+  scheduleSave();
+  return c;
+}
+
+function cellMsg(c, msg, err) {
+  const m = c.el.querySelector('.cstat .msg');
+  if (m) { m.textContent = msg; c.el.querySelector('.cstat').classList.toggle('err', !!err); }
+  else nbStatus(msg, err);
+}
+
+function renderCellOut(c) {
+  c.el.querySelector('.count').textContent = c.running ? '[*]' : `[${c.count ?? ' '}]`;
+  c.el.classList.toggle('running', !!c.running);
+  const st = c.el.querySelector('.cstat'), tb = c.el.querySelector('.ctable');
+  const x = c.out;
+  if (!x) { st.innerHTML = ''; tb.innerHTML = ''; st.classList.remove('err'); return; }
+  st.classList.toggle('err', !!x.error);
+  if (x.error) { st.innerHTML = `<span class="msg">${esc(x.error)}</span>`; tb.innerHTML = ''; return; }
+  const parts = [];
+  if (x.n > 1) parts.push(`${x.n} statements · last:`);
+  if (x.columns.length) parts.push(`${x.total_rows.toLocaleString()} row(s)${x.truncated ? ' shown (more available — download for all)' : ''}`);
+  else parts.push('OK');
+  if (x.elapsed_ms != null) parts.push(`· ${x.elapsed_ms} ms`);
+  if (c.savedOut) parts.push('· saved output');
+  if (x.rows && x.rows.length < x.total_rows) parts.push(`· first ${x.rows.length.toLocaleString()} rows kept in the saved notebook (the result is very wide), run again for all`);
+  st.innerHTML = `<span class="msg">${esc(parts.join(' ') + (x.notes || []).map(n => '\nNote: ' + n).join(''))}</span>`
+    + (x.columns.length ? '<span class="spacer"></span><button data-act="tsv" title="Copy fetched rows for Excel / Sheets">Copy TSV</button>'
+      + '<button data-act="csv">CSV</button><button data-act="parquet">Parquet</button><button data-act="json">JSON</button>' : '');
+  tb.innerHTML = x.columns.length ? resultHTML(x, 20000) : '';
+}
+
+async function runCell(c) {
+  if (busyQid) return false;
+  const sql = c.editor.getValue(), stmts = statements(sql).map(s => s.text);
+  if (!stmts.length) { c.out = null; c.count = null; renderCellOut(c); return true; }
+  const qid = crypto.randomUUID();
+  setBusy(qid); c.running = true; renderCellOut(c);
+  let ok = false;
+  try {
+    const r = await post('/api/query', {qid, statements: stmts, sql, limit: +$('limit').value, session: nb.session});
+    const j = await r.json();
+    if (!r.ok) c.out = {error: j.error};
+    else {
+      if (j.session_new && execCount > 0) nbStatus('Started a new session (the server restarted or the notebook sat idle), so tables made by earlier cells are gone: Run all to rebuild them.', true);
+      else nbStatus('');
+      const rs = j.results, errAt = rs.findIndex(x => x.error);
+      if (errAt >= 0) {
+        c.out = {error: (rs.length > 1 || stmts.length > 1 ? `Statement ${errAt + 1} of ${stmts.length} failed:\n` : '') + rs[errAt].error};
+      } else {
+        const last = rs[rs.length - 1];
+        c.out = {...last, n: rs.length, total_rows: last.rows.length, view: last.rows, sort: null, notes: [...new Set(rs.flatMap(x => x.notes || []))]};
+        ok = true;
+      }
+    }
+  } catch (e) { c.out = {error: String(e)}; }
+  finally {
+    c.running = false; c.count = ++execCount; c.savedOut = false;
+    setBusy(null); renderCellOut(c); scheduleSave(); loadHistory();
+  }
+  return ok;
+}
+
+async function runAll(fromRestart) {
+  if (busyQid) return;
+  if (fromRestart) await restartSession(true);
+  stopAll = false;
+  for (const c of nb.cells) {
+    if (stopAll) { nbStatus('Stopped'); return; }
+    c.el.scrollIntoView({block: 'nearest'});
+    if (!(await runCell(c))) { nbStatus(stopAll ? 'Stopped' : 'Stopped at the first cell that failed', !stopAll); return; }
+  }
+  nbStatus(`Ran ${nb.cells.length} cell(s)`);
+}
+
+async function restartSession(quiet) {
+  if (busyQid) { post('/api/cancel/' + busyQid, {}); stopAll = true; }
+  await post(`/api/session/${nb.session}/restart`, {});
+  execCount = 0;
+  if (!quiet) nbStatus('Session restarted: tables made by earlier cells are gone. Counters start again from [1].');
+}
+
+$('nbRunAll').onclick = () => runAll(false);
+$('nbRestartRun').onclick = () => { if (confirm('Restart the session and run all cells?')) runAll(true); };
+$('nbRestart').onclick = () => { if (confirm('Restart the session? Tables made by earlier cells will be dropped.')) restartSession(); };
+$('nbStop').onclick = () => { stopAll = true; if (busyQid) post('/api/cancel/' + busyQid, {}); };
+$('nbAdd').onclick = () => addCell('', nb.cells[nb.cells.length - 1]).editor.focus();
+$('nbNew').onclick = () => newNotebook();
+$('nbName').oninput = () => scheduleSave();
+
+function notebookPayload() {
+  return {
+    name: $('nbName').value.trim(),
+    cells: nb.cells.map(c => {
+      let out = null;
+      if (c.out) {
+        const {view, sort, ...o} = c.out;
+        if (o.rows) o.rows = o.rows.slice(0, Math.max(1, Math.floor(SAVE_CELLS / Math.max(1, o.columns.length))));
+        out = o;
+      }
+      return {sql: c.editor.getValue(), count: c.count, out};
+    }),
+  };
+}
+const notebookEmpty = () => nb.cells.every(c => !c.editor.getValue().trim()) && !$('nbName').value.trim();
+
+function scheduleSave() {
+  if (!nb || nb.loading || nb.deleted) return;
+  savePending = true;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNotebook, 800);
+}
+
+async function saveNotebook() {
+  clearTimeout(saveTimer);
+  if (!nb || !savePending || nb.deleted) return;
+  if (notebookEmpty()) { savePending = false; return; }   // don't litter the list with blank notebooks
+  savePending = false;
+  if (!$('nbName').value.trim()) $('nbName').value = 'Notebook ' + new Date().toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'});
+  $('nbSaved').textContent = 'Saving…';
+  try {
+    const r = await post('/api/notebooks/' + nb.id, notebookPayload());
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
+    $('nbSaved').textContent = 'Saved ' + new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    loadSaved();
+  } catch (e) { $('nbSaved').textContent = 'Not saved: ' + e.message; savePending = true; }
+}
+addEventListener('beforeunload', () => {
+  if (savePending && nb && !notebookEmpty() && !nb.deleted)
+    navigator.sendBeacon('/api/notebooks/' + nb.id, new Blob([JSON.stringify(notebookPayload())], {type: 'application/json'}));
+});
+
+function clearNotebook() {
+  if (nb) nb.cells.forEach(c => { c.editor.dispose(); c.el.remove(); });
+}
+
+async function newNotebook() {
+  if (nb && savePending) await saveNotebook();
+  clearNotebook();
+  const id = crypto.randomUUID();
+  nb = {id, session: id, cells: [], loading: true};
+  execCount = 0; $('nbName').value = ''; $('nbSaved').textContent = ''; nbStatus('');
+  localStorage.setItem(NB_KEY, nb.id);
+  addCell('SELECT * FROM data LIMIT 100');
+  nb.loading = false; savePending = false;
+  renderSaved();
+  nb.cells[0].editor.focus();
+}
+
+async function openNotebook(id) {
+  if (nb && nb.id === id) return true;
+  const r = await fetch('/api/notebooks/' + id);
+  if (!r.ok) { nbStatus('Could not open the notebook: ' + ((await r.json().catch(() => ({}))).error || r.statusText), true); return false; }
+  await loadNotebook(await r.json());
+  return true;
+}
+
+async function loadNotebook(j, unsaved = false) {
+  if (nb && savePending) await saveNotebook();
+  clearNotebook();
+  nb = {id: j.id, session: j.id, cells: [], loading: true};
+  execCount = Math.max(0, ...j.cells.map(c => c.count || 0));
+  $('nbName').value = j.name || ''; $('nbSaved').textContent = unsaved ? '' : 'Saved ' + when(j.updated);
+  localStorage.setItem(NB_KEY, nb.id);
+  (j.cells.length ? j.cells : [{sql: ''}]).forEach(cell => addCell(cell.sql || '', nb.cells[nb.cells.length - 1], cell));
+  nb.loading = false; savePending = false;
+  nbStatus(j.cells.some(c => c.out) ? 'Outputs shown are from the last save. The session starts empty: run cells (or Run all) to rebuild any tables they create.' : '');
+  renderSaved();
+  if (unsaved) { savePending = true; await saveNotebook(); }
+}
+
+/* ---------- save now / save as / export / import ---------- */
+
+async function saveNow() {
+  if (notebookEmpty()) { nbStatus('Nothing to save yet: the notebook is empty', true); return; }
+  savePending = true;
+  await saveNotebook();
+  if (!savePending) nbStatus(`Saved "${$('nbName').value}" with ${nb.cells.length} cell(s) and their outputs`);
+}
+
+async function saveAs() {
+  const cur = $('nbName').value.trim();
+  const name = (prompt('Save a copy of this notebook as:', cur ? `${cur} (copy)` : '') || '').trim();
+  if (!name) return;
+  if (savedNotebooks.some(n => n.name === name && n.id !== nb.id) && !confirm(`A notebook called "${name}" exists. Save another one with the same name?`)) return;
+  if (savePending) await saveNotebook();        // keep the original's latest edits in the original
+  nb.id = crypto.randomUUID();                  // nb.session stays: tables made so far are still there
+  localStorage.setItem(NB_KEY, nb.id);
+  $('nbName').value = name;
+  await saveNow();
+}
+
+const fileSafe = s => (s || 'notebook').replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'notebook';
+function saveFile(name, text, type) {
+  const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob([text], {type})), download: name});
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+function exportNotebook(kind) {
+  const name = $('nbName').value.trim() || 'Untitled notebook';
+  if (kind === 'json') {
+    const cells = nb.cells.map(c => { let out = null; if (c.out) { const {view, sort, ...o} = c.out; out = o; } return {sql: c.editor.getValue(), count: c.count, out}; });
+    saveFile(fileSafe(name) + '.parqly.json', JSON.stringify({format: 'parqly-notebook', version: 1, name, exported: new Date().toISOString(), cells}, null, 1), 'application/json');
+  } else {
+    const body = nb.cells.map((c, i) => `-- %% cell ${i + 1}\n${c.editor.getValue().trim().replace(/;?\s*$/, ';')}`).join('\n\n');
+    saveFile(fileSafe(name) + '.sql', `-- Parqly notebook: ${name}\n-- Exported ${new Date().toLocaleString()}\n\n${body}\n`, 'text/plain');
+  }
+  nbStatus(`Exported "${name}" as ${kind === 'json' ? 'a notebook file with outputs (Import it to open it again)' : 'a SQL script'}`);
+}
+
+async function importNotebook(file) {
+  const text = await file.text();
+  let name = file.name.replace(/(\.parqly)?\.(json|sql|txt)$/i, ''), cells;
+  try {
+    if (/\.json$/i.test(file.name)) {
+      const j = JSON.parse(text);
+      if (!Array.isArray(j.cells)) throw new Error('not a Parqly notebook file');
+      name = j.name || name;
+      cells = j.cells.map(c => ({sql: String(c.sql || ''), count: c.count ?? null, out: c.out || null}));
+    } else {
+      // .sql: split on the "-- %% cell" markers Export writes; otherwise one cell per statement
+      const body = text.replace(/^(\s*--[^\n]*\n)*/, m => (name = (m.match(/Parqly notebook: (.*)/) || [])[1]?.trim() || name, ''));
+      const parts = /^-- %%/m.test(body) ? body.split(/^-- %%[^\n]*\n/m) : statements(body).map(s => s.text);
+      cells = parts.map(t => t.trim().replace(/;\s*$/, '')).filter(Boolean).map(sql => ({sql}));
+    }
+  } catch (e) { nbStatus(`Could not import ${file.name}: ${e.message}`, true); return; }
+  if (!cells.length) { nbStatus(`${file.name} has no SQL in it`, true); return; }
+  if (savedNotebooks.some(n => n.name === name)) name += ' (imported)';
+  await loadNotebook({id: crypto.randomUUID(), name, cells}, true);
+  nbStatus(`Imported ${file.name}: ${cells.length} cell(s). Saved as "${$('nbName').value}". Run all to rebuild any tables it creates.`);
+}
+
+$('nbSave').onclick = saveNow;
+$('nbSaveAs').onclick = saveAs;
+$('nbExport').onclick = e => { e.stopPropagation(); const m = $('exportMenu'); m.style.display = m.style.display === 'none' ? 'flex' : 'none'; };
+$('exportMenu').onclick = e => { const b = e.target.closest('[data-exp]'); if (b) { $('exportMenu').style.display = 'none'; exportNotebook(b.dataset.exp); } };
+addEventListener('click', () => { $('exportMenu').style.display = 'none'; });
+$('nbImport').onclick = () => $('nbImportFile').click();
+$('nbImportFile').onchange = () => { const f = $('nbImportFile').files[0]; $('nbImportFile').value = ''; if (f) importNotebook(f); };
+
+// Ctrl+S: save the notebook (notebook mode) or the query (editor mode), instead of the browser's "save page"
+addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
+    e.preventDefault(); e.stopPropagation();
+    if (mode === 'notebook') saveNow(); else $('saveQuery').click();
+  }
+}, true);
+
+/* ---------- sidebar tabs ---------- */
 
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  $('colsPane').style.display = b.dataset.side === 'colsPane' ? 'flex' : 'none';
-  $('histPane').style.display = b.dataset.side === 'histPane' ? 'flex' : 'none';
+  ['colsPane', 'savedPane', 'histPane'].forEach(id => $(id).style.display = b.dataset.side === id ? 'flex' : 'none');
 });
 
 /* ---------- Monaco ---------- */
 
+const EDITOR_FONT = "'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'DejaVu Sans Mono', Consolas, monospace";
 require.config({paths: {vs: '/static/monaco/vs'}});
-require(['vs/editor/editor.main'], () => {
+require(['vs/editor/editor.main'], async () => {
+  monaco.editor.setTheme(isDark() ? 'vs-dark' : 'vs');
   editor = monaco.editor.create($('editor'), {
     value: localStorage.getItem(STORE) ?? 'SELECT * FROM data LIMIT 100;\n',
-    language: 'sql', theme: isDark() ? 'vs-dark' : 'vs', automaticLayout: true, fontSize: 13,
-    fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'DejaVu Sans Mono', Consolas, monospace",
+    language: 'sql', automaticLayout: true, fontSize: 13, fontFamily: EDITOR_FONT,
     minimap: {enabled: false}, wordWrap: 'on', scrollBeyondLastLine: false, tabSize: 2,
   });
   ranDecor = editor.createDecorationsCollection();
   editor.onDidChangeModelContent(() => localStorage.setItem(STORE, editor.getValue()));
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => run(false));
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter, () => run(true));
+  // addAction (not addCommand): keybindings stay with this editor even with notebook cell editors on the page
+  editor.addAction({id: 'run-stmt', label: 'Run selection / statement', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter], run: () => run(false)});
+  editor.addAction({id: 'run-all', label: 'Run all', keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter], run: () => run(true)});
 
   // autocomplete: column names (quoted when needed) with type, dataset and codebook description
   monaco.languages.registerCompletionItemProvider('sql', {
@@ -462,7 +970,12 @@ require(['vs/editor/editor.main'], () => {
   $('run').onclick = () => run(false);
   $('runAll').onclick = () => run(true);
   $('cols').onclick = e => { const d = e.target.closest('[data-name]'); if (d) insertAtCursor(quoteIdent(d.dataset.name)); };
-  editor.focus();
+
+  await loadSaved();
+  const last = localStorage.getItem(NB_KEY);
+  if (!(last && await openNotebook(last))) await newNotebook();
+  setMode(localStorage.getItem('parqly.mode') === 'notebook' ? 'notebook' : 'editor');
+  (mode === 'notebook' ? nb.cells[0].editor : editor).focus();
 });
 
 $('filter').oninput = renderCols;
@@ -529,7 +1042,7 @@ $('theme').onclick = () => {
 };
 paintThemeButton();
 
-renderHist();
+loadHistory();
 loadConfig().then(loadSchema);
 </script>
 </body>
