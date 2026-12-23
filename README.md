@@ -15,6 +15,24 @@ SELECT * FROM data LIMIT 10;
 
 The chosen file is saved in `config.json`, so it is shared by everyone using the same server.
 
+## Editor and notebook
+
+Switch between the two with the **Editor / Notebook** buttons above the editor.
+
+- **Editor**: one SQL box. Ctrl+Enter runs the selection or the statement at the cursor; Ctrl+Shift+Enter runs everything.
+  **Save query** stores the selection (or the whole box) under a name.
+- **Notebook**: Jupyter-style cells, each with its own output.
+  Shift+Enter runs a cell and moves to the next, Ctrl+Enter runs it in place, Alt+Enter runs it and adds a cell below.
+  All cells of a notebook share one DuckDB session, so a table made with `CREATE TABLE` in one cell can be used in later ones.
+  **Restart session** drops that state; **Run all** runs every cell from the top and stops at the first error.
+  Sessions unused for `session_idle_min` (default 120) are dropped; after that, or after a server restart, use Run all to rebuild.
+
+Notebooks save automatically, with each cell's SQL and its last output (all fetched rows). **Save** (Ctrl+S) saves at once,
+**Save as…** makes a named copy, **Export** downloads the notebook as a `.parqly.json` file (with outputs) or a `.sql` script,
+and **Import…** opens either kind of file as a new notebook. Saved notebooks and queries are
+in the sidebar's **Saved** tab; **History** lists recent queries from both modes. All of this lives in a SQLite file,
+`parqly.db` (`db_path` in `config.json`), shared by everyone using the server. Back it up if the notebooks matter.
+
 ## Running locally
 
 ```bash

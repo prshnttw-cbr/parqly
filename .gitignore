@@ -9,6 +9,11 @@ uploads/
 *.part
 codebook.json
 
+# Saved queries, notebooks and history (SQLite)
+*.db
+*.db-wal
+*.db-shm
+
 # Per-server settings: changes every time a file is selected.
 # app.py recreates it with defaults when missing.
 config.json
