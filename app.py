@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
-from flask import Flask, Response, after_this_request, jsonify, render_template, request, send_file
+from flask import Flask, Response, after_this_request, g, jsonify, render_template, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.utils import secure_filename
 
@@ -365,6 +365,28 @@ class Tracked:
             self.con.close()
 
 
+# Request log on the terminal (waitress prints none of its own). PARQLY_LOG=0 turns it off.
+LOG_REQUESTS = os.environ.get("PARQLY_LOG", "1") != "0"
+
+
+def log(msg):
+    if LOG_REQUESTS:
+        print(f"{time.strftime('%H:%M:%S')} {msg}", flush=True)
+
+
+@app.before_request
+def start_timer():
+    g.t0 = time.perf_counter()
+
+
+@app.after_request
+def log_request(resp):
+    if not request.path.startswith("/static/"):
+        ms = (time.perf_counter() - g.get("t0", time.perf_counter())) * 1000
+        log(f"{request.remote_addr} {request.method} {request.path} -> {resp.status_code} ({ms:.0f} ms)")
+    return resp
+
+
 @app.before_request
 def require_auth():
     if not AUTH_PASSWORD:
@@ -453,6 +475,7 @@ def schema():
         n = con.execute("SELECT count(*) FROM data").fetchone()[0]
         return jsonify(row_count=n, columns=[{"name": c[0], "type": c[1]} for c in cols])
     except Exception as e:
+        log(f"  error: {str(e).splitlines()[0][:300]}")
         return jsonify(error=str(e)), 400
 
 
@@ -509,7 +532,13 @@ def query():
                 res.update(sql=sql, notes=notes, elapsed_ms=round((time.perf_counter() - t0) * 1000, 1))
                 results.append(res)
     except Exception as e:  # e.g. parquet file missing
+        log(f"  error: {str(e).splitlines()[0][:300]}")
         return jsonify(error=str(e)), 400
+    for r in results:
+        if "error" in r:
+            log(f"  query failed: {r['error'].splitlines()[0][:300]}")
+        else:
+            log(f"  {len(r['rows'])} row(s) in {r['elapsed_ms']} ms: {' '.join(r['sql'].split())[:120]}")
     record_history(body.get("sql") or ";\n".join(stmts), "notebook" if body.get("session") else "editor", results)
     return app.response_class(json.dumps({"results": results, "session_new": new_session}, default=str),
                               mimetype="application/json")
@@ -544,6 +573,7 @@ def download():
                 raise RuntimeError(t.error(e)) from e
     except Exception as e:
         os.unlink(out)
+        log(f"  error: {str(e).splitlines()[0][:300]}")
         return jsonify(error=str(e)), 400
 
     @after_this_request
