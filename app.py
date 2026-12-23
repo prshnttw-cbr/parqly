@@ -8,9 +8,12 @@ import hmac
 import json
 import os
 import re
+import sqlite3
 import tempfile
 import threading
 import time
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
@@ -27,6 +30,8 @@ DEFAULT_CONFIG = {
     "query_timeout_s": 300,  # 0 = no limit
     "upload_dir": "uploads",  # where files uploaded from the page are stored
     "max_upload_mb": 4096,
+    "db_path": "parqly.db",  # SQLite file for saved queries, notebooks and history
+    "session_idle_min": 120,  # notebook sessions (temp tables etc.) are dropped after this long unused
 }
 
 # Hosting settings come from the environment (see README / parqly.service):
@@ -89,20 +94,150 @@ def uploaded_files():
     return out
 
 
-def connect():
+def views_key():
+    """Changes whenever the current file or the set of uploads changes, so sessions know to refresh their views."""
     path = resolve_path(load_config()["parquet_path"])
-    if not path.exists():
+    return (str(path), path.stat().st_mtime if path.exists() else None,
+            tuple((str(p), p.stat().st_mtime, v) for p, v in uploaded_files()))
+
+
+def attach_views(con, strict=True):
+    path = resolve_path(load_config()["parquet_path"])
+    if path.exists():
+        try:
+            con.execute(f"CREATE OR REPLACE VIEW data AS SELECT * FROM read_parquet({sql_str(path)})")
+        except Exception:
+            if strict:
+                raise
+    elif strict:
         raise FileNotFoundError(f"Parquet file not found: {path}")
+    for p, view in uploaded_files():  # every uploaded file is also queryable by its own name
+        try:
+            con.execute(f'CREATE OR REPLACE VIEW "{view}" AS SELECT * FROM read_parquet({sql_str(p)})')
+        except Exception:
+            pass  # unreadable file, or a table of that name made in a notebook: skip it
+
+
+def new_connection():
     con = duckdb.connect()
     # relative paths in read_parquet('...') resolve from the repo root, then from this app's folder
     con.execute(f"SET file_search_path='{HERE.parent},{HERE}'")
-    con.execute(f"CREATE VIEW data AS SELECT * FROM read_parquet({sql_str(path)})")
-    for p, view in uploaded_files():  # every uploaded file is also queryable by its own name
-        try:
-            con.execute(f'CREATE VIEW "{view}" AS SELECT * FROM read_parquet({sql_str(p)})')
-        except Exception:
-            pass  # unreadable file: skip it rather than break every query
     return con
+
+
+def connect():
+    con = new_connection()
+    try:
+        attach_views(con)
+    except Exception:
+        con.close()
+        raise
+    return con
+
+
+# ---------- notebook sessions: one long-lived DuckDB connection per notebook, like a Jupyter kernel ----------
+
+class Session:
+    def __init__(self):
+        self.con, self.lock, self.last, self.key = new_connection(), threading.Lock(), time.time(), None
+
+
+SESSIONS = {}
+SESSIONS_LOCK = threading.Lock()
+MAX_SESSIONS = 50
+
+
+def close_session(s):
+    try:
+        s.con.interrupt()
+    except Exception:
+        pass
+    if s.lock.acquire(timeout=10):
+        try:
+            s.con.close()
+        finally:
+            s.lock.release()
+
+
+def get_session(sid):
+    """Returns (session, created_now). Drops sessions unused for session_idle_min."""
+    idle = float(load_config().get("session_idle_min") or 120) * 60
+    now, dead = time.time(), []
+    with SESSIONS_LOCK:
+        for k, s in list(SESSIONS.items()):
+            if k != sid and now - s.last > idle and not s.lock.locked():
+                dead.append(SESSIONS.pop(k))
+        while len(SESSIONS) >= MAX_SESSIONS and sid not in SESSIONS:
+            k = min((k for k, s in SESSIONS.items() if not s.lock.locked()), key=lambda k: SESSIONS[k].last, default=None)
+            if k is None:
+                break
+            dead.append(SESSIONS.pop(k))
+        s = SESSIONS.get(sid)
+        created = s is None
+        if created:
+            s = SESSIONS[sid] = Session()
+    for d in dead:
+        close_session(d)
+    return s, created
+
+
+def end_session(sid):
+    with SESSIONS_LOCK:
+        s = SESSIONS.pop(sid, None)
+    if s:
+        close_session(s)
+    return bool(s)
+
+
+# ---------- SQLite store: saved queries, notebooks, history ----------
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS queries (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, sql TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS notebooks (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, cells TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, sql TEXT NOT NULL, source TEXT,
+  ok INTEGER, rows INTEGER, more INTEGER, ms REAL, error TEXT);
+CREATE INDEX IF NOT EXISTS history_sql ON history(sql);
+"""
+HISTORY_MAX = 2000
+_db_ready = set()
+
+
+@contextmanager
+def store():
+    path = resolve_path(load_config().get("db_path") or "parqly.db")
+    fresh = not path.exists()
+    con = sqlite3.connect(path, timeout=15)
+    con.row_factory = sqlite3.Row
+    try:
+        if fresh or str(path) not in _db_ready:  # first use, or the file was deleted while running
+            con.execute("PRAGMA journal_mode=WAL")
+            con.executescript(SCHEMA)
+            _db_ready.add(str(path))
+        with con:  # commits, or rolls back on error
+            yield con
+    finally:
+        con.close()
+
+
+def record_history(sql, source, results):
+    sql = (sql or "").strip()
+    if not sql:
+        return
+    last = results[-1] if results else {}
+    err = next((r["error"] for r in results if "error" in r), None)
+    ms = round(sum(r.get("elapsed_ms", 0) for r in results), 1)
+    try:
+        with store() as c:
+            c.execute("DELETE FROM history WHERE sql = ?", (sql,))
+            c.execute("INSERT INTO history (at, sql, source, ok, rows, more, ms, error) VALUES (?,?,?,?,?,?,?,?)",
+                      (time.time(), sql, source, err is None, None if err else len(last.get("rows", [])),
+                       bool(last.get("truncated")), ms, err))
+            c.execute("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY id DESC LIMIT ?)", (HISTORY_MAX,))
+    except Exception as e:  # history is a convenience: never fail a query over it
+        print(f"history not saved: {e}", flush=True)
 
 
 FILE_CALL = re.compile(r"(?i)\b(?:read_parquet|parquet_scan)\s*\(([^()]*)\)")
@@ -173,8 +308,24 @@ def get_statements(body):
 class Tracked:
     """A connection registered under a query id, interrupted on cancel or timeout."""
 
-    def __init__(self, qid):
-        self.qid, self.con, self.timer, self.timed_out = qid, connect(), None, False
+    def __init__(self, qid, session=None):
+        self.qid, self.timer, self.timed_out = qid, None, False
+        self.sess, self.new_session = None, False
+        if session:
+            self.sess, self.new_session = get_session(str(session))
+            if not self.sess.lock.acquire(blocking=False):
+                raise RuntimeError("This notebook is still running a query: wait for it, or press Stop.")
+            try:
+                key = views_key()
+                if key != self.sess.key:  # file switched or new upload since last run
+                    attach_views(self.sess.con, strict=False)
+                    self.sess.key = key
+            except Exception:
+                self.sess.lock.release()
+                raise
+            self.con = self.sess.con
+        else:
+            self.con = connect()
 
     def __enter__(self):
         if self.qid:
@@ -197,6 +348,8 @@ class Tracked:
             return "Cancelled"
         if "No files found that match" in str(e):
             return str(e) + missing_file_hint()
+        if self.sess and re.search(r"Table with name data does not exist", str(e)):
+            return str(e) + "\n\nNo current file is set: pick one in the uploads list or upload one."
         return str(e)
 
     def __exit__(self, *exc):
@@ -205,7 +358,11 @@ class Tracked:
         if self.qid:
             with RUNNING_LOCK:
                 RUNNING.pop(self.qid, None)
-        self.con.close()
+        if self.sess:
+            self.sess.last = time.time()
+            self.sess.lock.release()
+        else:
+            self.con.close()
 
 
 @app.before_request
@@ -332,9 +489,10 @@ def query():
     limit = int(body.get("limit") or load_config()["display_limit"])
     if not stmts:
         return jsonify(error="Empty query"), 400
-    results = []
+    results, new_session = [], False
     try:
-        with Tracked(body.get("qid")) as t:
+        with Tracked(body.get("qid"), body.get("session")) as t:
+            new_session = t.new_session
             for sql in stmts:
                 t0 = time.perf_counter()
                 run_sql, notes = remap_files(sql)
@@ -352,7 +510,9 @@ def query():
                 results.append(res)
     except Exception as e:  # e.g. parquet file missing
         return jsonify(error=str(e)), 400
-    return app.response_class(json.dumps({"results": results}, default=str), mimetype="application/json")
+    record_history(body.get("sql") or ";\n".join(stmts), "notebook" if body.get("session") else "editor", results)
+    return app.response_class(json.dumps({"results": results, "session_new": new_session}, default=str),
+                              mimetype="application/json")
 
 
 @app.post("/api/cancel/<qid>")
@@ -375,9 +535,9 @@ def download():
     fd, out = tempfile.mkstemp(suffix=f".{fmt}")
     os.close(fd)
     try:
-        with Tracked(body.get("qid")) as t:
+        with Tracked(body.get("qid"), body.get("session")) as t:
             try:
-                for sql in stmts[:-1]:
+                for sql in ([] if body.get("session") else stmts[:-1]):
                     t.con.execute(remap_files(sql)[0])
                 t.con.execute(f"COPY ({remap_files(stmts[-1])[0]}) TO '{out}' ({FORMATS[fmt]})")
             except Exception as e:
@@ -407,6 +567,118 @@ def _lan_ip():
             return s.getsockname()[0]
     except OSError:
         return None
+
+
+@app.post("/api/session/<sid>/restart")
+def restart_session(sid):
+    return jsonify(restarted=end_session(sid))
+
+
+@app.get("/api/queries")
+def list_queries():
+    with store() as c:
+        rows = c.execute("SELECT id, name, sql, created, updated FROM queries ORDER BY updated DESC").fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.post("/api/queries")
+def save_query():
+    body = request.get_json(force=True)
+    name, sql = str(body.get("name") or "").strip(), str(body.get("sql") or "")
+    if not name or not sql.strip():
+        return jsonify(error="A saved query needs a name and some SQL"), 400
+    now = time.time()
+    with store() as c:
+        row = c.execute("SELECT id FROM queries WHERE name = ?", (name,)).fetchone()
+        if row:
+            qid = row["id"]
+            c.execute("UPDATE queries SET sql = ?, updated = ? WHERE id = ?", (sql, now, qid))
+        else:
+            qid = uuid.uuid4().hex
+            c.execute("INSERT INTO queries VALUES (?,?,?,?,?)", (qid, name, sql, now, now))
+    return jsonify(id=qid, name=name, updated=now, replaced=bool(row))
+
+
+@app.delete("/api/queries/<qid>")
+def delete_query(qid):
+    with store() as c:
+        c.execute("DELETE FROM queries WHERE id = ?", (qid,))
+    return jsonify(ok=True)
+
+
+@app.get("/api/notebooks")
+def list_notebooks():
+    with store() as c:
+        rows = c.execute("SELECT id, name, created, updated, json_array_length(cells) AS n_cells "
+                         "FROM notebooks ORDER BY updated DESC").fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.get("/api/notebooks/<nid>")
+def get_notebook(nid):
+    with store() as c:
+        row = c.execute("SELECT * FROM notebooks WHERE id = ?", (nid,)).fetchone()
+    if not row:
+        return jsonify(error="Notebook not found"), 404
+    return jsonify(dict(row) | {"cells": json.loads(row["cells"])})
+
+
+@app.post("/api/notebooks/<nid>")
+def save_notebook(nid):
+    """Creates or updates a notebook (the page autosaves). POST rather than PUT so sendBeacon can flush on close."""
+    body = request.get_json(force=True)
+    cells = body.get("cells")
+    if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", nid) or not isinstance(cells, list):
+        return jsonify(error="Bad notebook"), 400
+    name = str(body.get("name") or "").strip() or "Untitled notebook"
+    now = time.time()
+    with store() as c:
+        c.execute("INSERT INTO notebooks VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                  "name = excluded.name, cells = excluded.cells, updated = excluded.updated",
+                  (nid, name, json.dumps(cells, default=str), now, now))
+    return jsonify(id=nid, name=name, updated=now)
+
+
+@app.delete("/api/notebooks/<nid>")
+def delete_notebook(nid):
+    with store() as c:
+        c.execute("DELETE FROM notebooks WHERE id = ?", (nid,))
+    end_session(nid)
+    return jsonify(ok=True)
+
+
+@app.get("/api/history")
+def list_history():
+    limit = min(int(request.args.get("limit", 300)), HISTORY_MAX)
+    with store() as c:
+        rows = c.execute("SELECT at, sql, source, ok, rows, more, ms, error FROM history ORDER BY id DESC LIMIT ?",
+                         (limit,)).fetchall()
+    return jsonify([dict(r) for r in rows])
+
+
+@app.delete("/api/history")
+def clear_history():
+    with store() as c:
+        c.execute("DELETE FROM history")
+    return jsonify(ok=True)
+
+
+@app.post("/api/history/import")
+def import_history():
+    """One-off import of the history a browser kept in localStorage before history moved to the server."""
+    items = request.get_json(force=True)
+    if not isinstance(items, list):
+        return jsonify(error="Expected a list"), 400
+    with store() as c:
+        have = {r[0] for r in c.execute("SELECT sql FROM history")}
+        for e in sorted(items, key=lambda e: e.get("at") or 0):  # oldest first, so ids keep the order
+            sql = str(e.get("sql") or "").strip()
+            if sql and sql not in have:
+                rows = e.get("rows")
+                c.execute("INSERT INTO history (at, sql, source, ok, rows, more, ms) VALUES (?,?,?,?,?,?,?)",
+                          ((e.get("at") or 0) / 1000, sql, "editor", rows is not None, rows, bool(e.get("more")), e.get("ms")))
+                have.add(sql)
+    return jsonify(ok=True)
 
 
 def main():
