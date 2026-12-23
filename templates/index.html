@@ -65,7 +65,7 @@
   button:disabled { opacity: .5; cursor: default; }
   .bar input[type=number] { width: 80px; padding: 4px; }
   .hint { color: var(--faint); font-size: 12px; }
-  #status { color: var(--muted); min-height: 1.4em; }
+  #status { color: var(--muted); min-height: 1.4em; white-space: pre-wrap; }
   #status.err { color: var(--err); white-space: pre-wrap; font-family: monospace; }
   #rtabs { display: flex; gap: 4px; flex-wrap: wrap; }
   #rtabs:empty { display: none; }
@@ -296,8 +296,10 @@ async function run(all) {
       const skipped = t.statements.length - results.length;
       status((results.length > 1 ? `Statement ${errAt + 1} failed` + (skipped ? ` (${skipped} after it not run)` : '') + ':\n' : '') + results[errAt].error, true);
     } else {
+      const notes = [...new Set(results.flatMap(x => x.notes || []))];
       status(`${results.length > 1 ? results.length + ' statements · last: ' : ''}${last.rows.length.toLocaleString()} row(s)`
-        + `${last.truncated ? ' shown (more available — download for all)' : ''} · query ${last.elapsed_ms} ms · total ${total} ms`);
+        + `${last.truncated ? ' shown (more available — download for all)' : ''} · query ${last.elapsed_ms} ms · total ${total} ms`
+        + notes.map(n => '\nNote: ' + n).join(''));
     }
     addHistory(t.sql, errAt >= 0 ? null : last.rows.length, total, last.truncated);
   } catch (e) { status(String(e), true); }

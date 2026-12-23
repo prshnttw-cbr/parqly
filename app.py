@@ -105,6 +105,60 @@ def connect():
     return con
 
 
+FILE_CALL = re.compile(r"(?i)\b(?:read_parquet|parquet_scan)\s*\(([^()]*)\)")
+FROM_FILE = re.compile(r"(?i)\b(FROM|JOIN)(\s+)'((?:[^']|'')*\.parquet)'")
+LITERAL = re.compile(r"'((?:[^']|'')*)'")
+
+
+def duckdb_can_find(p):
+    """Roughly how DuckDB resolves a file path here: absolute, or relative to file_search_path / the working dir."""
+    if any(c in p for c in "*?[") or "://" in p:
+        return True  # globs and remote paths: leave to DuckDB
+    path = Path(os.path.expanduser(p))
+    if path.is_absolute():
+        return path.exists()
+    return any((base / path).exists() for base in (HERE.parent, HERE, Path.cwd()))
+
+
+def remap_files(sql):
+    """Points parquet paths that don't exist on this server (e.g. read_parquet('data/cbr.parquet') written on
+    another machine) at the uploaded file of the same name. Returns the SQL to run and notes on what was changed."""
+    uploads = {p.name: p for p, _ in uploaded_files()}
+    if not uploads:
+        return sql, []
+    lower = {k.lower(): v for k, v in uploads.items()}
+    notes = []
+
+    def fix(lit):
+        p = lit.replace("''", "'")
+        if not p.lower().endswith(".parquet") or duckdb_can_find(p):
+            return None
+        name = Path(p).name
+        hit = uploads.get(name) or uploads.get(secure_filename(name)) or lower.get(name.lower())
+        if not hit:
+            return None
+        note = f"'{p}' is not on this server, so the uploaded {os.path.relpath(hit, HERE)} was read instead"
+        if note not in notes:
+            notes.append(note)
+        return sql_str(hit)
+
+    def in_call(m):
+        args = LITERAL.sub(lambda lm: fix(lm.group(1)) or lm.group(0), m.group(1))
+        return m.group(0)[: m.start(1) - m.start()] + args + ")"
+
+    sql = FILE_CALL.sub(in_call, sql)
+    sql = FROM_FILE.sub(lambda m: m.group(1) + m.group(2) + (fix(m.group(3)) or f"'{m.group(3)}'"), sql)
+    return sql, notes
+
+
+def missing_file_hint():
+    ups = uploaded_files()
+    if not ups:
+        return "\n\nNo files have been uploaded yet. Upload the file, then query it as data."
+    names = ", ".join(f"{view} ({os.path.relpath(p, HERE)})" for p, view in ups[:15])
+    return f"\n\nQuery the current file as data, or an uploaded file by its name: {names}"
+
+
 def clean_sql(sql):
     return (sql or "").strip().rstrip(";").strip()
 
@@ -141,6 +195,8 @@ class Tracked:
             return f"Stopped: query ran longer than the {self.timed_out:g}s limit (query_timeout_s in config.json)"
         if "INTERRUPT" in str(e).upper():
             return "Cancelled"
+        if "No files found that match" in str(e):
+            return str(e) + missing_file_hint()
         return str(e)
 
     def __exit__(self, *exc):
@@ -281,8 +337,9 @@ def query():
         with Tracked(body.get("qid")) as t:
             for sql in stmts:
                 t0 = time.perf_counter()
+                run_sql, notes = remap_files(sql)
                 try:
-                    cur = t.con.execute(sql)
+                    cur = t.con.execute(run_sql)
                     if cur.description is None:
                         res = dict(columns=[], rows=[], truncated=False)
                     else:
@@ -291,7 +348,7 @@ def query():
                 except Exception as e:
                     results.append(dict(sql=sql, error=t.error(e)))
                     break  # later statements may depend on this one
-                res.update(sql=sql, elapsed_ms=round((time.perf_counter() - t0) * 1000, 1))
+                res.update(sql=sql, notes=notes, elapsed_ms=round((time.perf_counter() - t0) * 1000, 1))
                 results.append(res)
     except Exception as e:  # e.g. parquet file missing
         return jsonify(error=str(e)), 400
@@ -321,8 +378,8 @@ def download():
         with Tracked(body.get("qid")) as t:
             try:
                 for sql in stmts[:-1]:
-                    t.con.execute(sql)
-                t.con.execute(f"COPY ({stmts[-1]}) TO '{out}' ({FORMATS[fmt]})")
+                    t.con.execute(remap_files(sql)[0])
+                t.con.execute(f"COPY ({remap_files(stmts[-1])[0]}) TO '{out}' ({FORMATS[fmt]})")
             except Exception as e:
                 raise RuntimeError(t.error(e)) from e
     except Exception as e:
